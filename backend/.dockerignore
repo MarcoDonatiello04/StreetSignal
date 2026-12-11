@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.env
+tests/
+
+# Questo documento indica a docker quale elementi non deve includere nel contesto di build. 
+#Tutti i file e le cartelle elencati qui non saranno copiati nell'immagine Docker durante la build.
