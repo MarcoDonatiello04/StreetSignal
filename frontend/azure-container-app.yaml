@@ -1,6 +1,6 @@
 containers:
   - name: ca-frontend-wp
-    image: acrstreetsignal.azurecr.io/streetsignal-frontend:1.2
+    image: acrstreetsignal.azurecr.io/streetsignal-frontend:1.3
 
     probes:
       - type: Startup
