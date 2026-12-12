@@ -1,3 +1,4 @@
+
 server {
     listen 80;
     server_name _;
@@ -5,10 +6,19 @@ server {
     root /usr/share/nginx/html;
     index index.html;
 
+    # Health check per Azure Container Apps
+    location = /health {
+        access_log off;
+        default_type application/json;
+        return 200 '{"status":"ok"}';
+    }
+
+    # Frontend
     location / {
         try_files $uri $uri/ /index.html;
     }
 
+    # Proxy verso il backend
     location /api/ {
         rewrite ^/api/(.*)$ /$1 break;
         proxy_pass ${BACKEND_URL};
@@ -28,6 +38,7 @@ server {
         error_page 502 503 504 = @backend_error;
     }
 
+    # Gestione errori backend
     location @backend_error {
         default_type application/json;
         return 502 '{"detail":"Servizio backend temporaneamente non raggiungibile"}';
