@@ -18,5 +18,15 @@ def home():
 def health():
     return {"status": "ok"}
 
+#Definizione dell'endpoint per il controllo dello stato di salute dell'applicazione
+@app.get("/health/liveness")
+def liveness():
+    return {"status": "alive"}
+
+#Definizione dell'endpoint per il controllo dello stato di prontezza dell'applicazione
+@app.get("/health/readiness")
+def readiness():
+    return {"status": "ready"}
+
 
 app.include_router(reports.router)
