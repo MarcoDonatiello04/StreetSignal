@@ -1,0 +1,28 @@
+{
+  "id": "report-001",
+  "userId": "user-123",
+  "geoCell": "generated-geohash",
+
+  "eventType": "accident",
+  "severity": "high",
+  "status": "active",
+  "direction": "northbound",
+
+  "description": "Incidente sulla corsia destra",
+
+  "road": {
+    "name": "Tangenziale di Napoli",
+    "section": "Uscita Centro",
+    "kilometer": null
+  },
+
+  "location": {
+    "type": "Point",
+    "coordinates": [14.2681, 40.8518]
+  },
+
+  "photoUrl": null,
+  "createdAt": "2026-12-13T00:00:00Z",
+
+  "ttl": 3600
+}
