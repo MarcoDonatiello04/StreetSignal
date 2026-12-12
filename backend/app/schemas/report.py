@@ -21,3 +21,8 @@ class ReportCreate(BaseModel):
 class Report(ReportCreate):
     id: str
     created_at: datetime
+
+
+class ReportResponse(BaseModel):
+    message: str
+    report: Report

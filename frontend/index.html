@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StreetSignal — Nuova Segnalazione</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="container">
+    <section class="card" aria-labelledby="page-title">
+      <header class="card-header">
+        <h1 id="page-title">StreetSignal</h1>
+        <p class="subtitle">Invia una nuova segnalazione stradale</p>
+      </header>
+
+      <form id="report-form" class="report-form" novalidate>
+        <div class="field">
+          <label for="category">Categoria <span aria-hidden="true">*</span></label>
+          <select id="category" name="category" required>
+            <option value="" disabled selected>Seleziona una categoria</option>
+            <option value="buca">Buca</option>
+            <option value="ostacolo">Ostacolo</option>
+            <option value="segnaletica">Segnaletica</option>
+          </select>
+        </div>
+
+        <div class="coords-row">
+          <div class="field">
+            <label for="latitude">Latitudine <span aria-hidden="true">*</span></label>
+            <input
+              id="latitude"
+              name="latitude"
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              placeholder="es. 45.4642"
+              required
+            >
+          </div>
+
+          <div class="field">
+            <label for="longitude">Longitudine <span aria-hidden="true">*</span></label>
+            <input
+              id="longitude"
+              name="longitude"
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              placeholder="es. 9.1900"
+              required
+            >
+          </div>
+        </div>
+
+        <div class="geo-actions">
+          <button type="button" id="geo-btn" class="btn-secondary">
+            Usa la mia posizione
+          </button>
+        </div>
+
+        <div class="field">
+          <label for="description">Descrizione (opzionale)</label>
+          <textarea
+            id="description"
+            name="description"
+            rows="3"
+            placeholder="Aggiungi dettagli utili sulla segnalazione..."
+          ></textarea>
+        </div>
+
+        <button type="submit" id="submit-btn" class="btn-primary">
+          Invia segnalazione
+        </button>
+
+        <div id="form-status" class="status" role="status" aria-live="polite" hidden></div>
+      </form>
+
+      <section id="backend-response" class="response-box" aria-live="polite" hidden>
+        <h2 class="response-title">Risposta del backend</h2>
+        <p id="response-message" class="response-message"></p>
+        <dl class="response-details" id="response-details"></dl>
+      </section>
+    </section>
+  </main>
+
+  <script defer src="js/reports.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
