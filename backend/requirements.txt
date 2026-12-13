@@ -3,3 +3,4 @@ uvicorn
 azure-cosmos
 aiohttp
 python-dotenv
+geohash2

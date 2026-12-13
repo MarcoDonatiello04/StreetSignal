@@ -15,8 +15,6 @@ class Road(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str | None = None
-    section: str | None = None
-    kilometer: float | None = None
 
 
 class GeoJSONPoint(BaseModel):

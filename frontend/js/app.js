@@ -5,8 +5,6 @@ const directionSelect = document.getElementById("direction");
 const latitudeInput = document.getElementById("latitude");
 const longitudeInput = document.getElementById("longitude");
 const roadNameInput = document.getElementById("road-name");
-const roadSectionInput = document.getElementById("road-section");
-const roadKilometerInput = document.getElementById("road-kilometer");
 const descriptionInput = document.getElementById("description");
 const photoUrlInput = document.getElementById("photo-url");
 const geoBtn = document.getElementById("geo-btn");
@@ -125,22 +123,13 @@ form.addEventListener("submit", async (event) => {
   const photoUrl = photoUrlInput.value.trim();
 
   const roadName = roadNameInput.value.trim();
-  const roadSection = roadSectionInput.value.trim();
-  const roadKilometerRaw = roadKilometerInput.value.trim();
-  const hasRoad = roadName.length > 0 || roadSection.length > 0 || roadKilometerRaw.length > 0;
 
   const payload = {
     eventType: eventTypeSelect.value,
     severity: severitySelect.value,
     direction: directionSelect.value || "unknown",
     description: description.length > 0 ? description : null,
-    road: hasRoad
-      ? {
-          name: roadName.length > 0 ? roadName : null,
-          section: roadSection.length > 0 ? roadSection : null,
-          kilometer: roadKilometerRaw.length > 0 ? Number.parseFloat(roadKilometerRaw) : null,
-        }
-      : null,
+    road: roadName.length > 0 ? { name: roadName } : null,
     location: {
       type: "Point",
       coordinates: [longitude, latitude],

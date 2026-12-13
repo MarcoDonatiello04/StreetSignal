@@ -11,9 +11,7 @@
   "description": "Incidente sulla corsia destra",
 
   "road": {
-    "name": "Tangenziale di Napoli",
-    "section": "Uscita Centro",
-    "kilometer": null
+    "name": "Tangenziale di Napoli"
   },
 
   "location": {
