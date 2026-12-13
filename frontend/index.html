@@ -16,13 +16,40 @@
 
       <form id="report-form" class="report-form" novalidate>
         <div class="field">
-          <label for="category">Categoria <span aria-hidden="true">*</span></label>
-          <select id="category" name="category" required>
-            <option value="" disabled selected>Seleziona una categoria</option>
-            <option value="buca">Buca</option>
-            <option value="ostacolo">Ostacolo</option>
-            <option value="segnaletica">Segnaletica</option>
+          <label for="eventType">Tipo evento <span aria-hidden="true">*</span></label>
+          <select id="eventType" name="eventType" required>
+            <option value="" disabled selected>Seleziona un evento</option>
+            <option value="accident">Incidente</option>
+            <option value="traffic_jam">Coda / Traffico bloccato</option>
+            <option value="slow_traffic">Rallentamento</option>
+            <option value="free_flow">Traffico scorrevole</option>
+            <option value="roadworks">Lavori in corso</option>
+            <option value="road_closed">Strada chiusa</option>
+            <option value="vehicle_stopped">Veicolo fermo</option>
+            <option value="weather">Meteo avverso</option>
           </select>
+        </div>
+
+        <div class="coords-row">
+          <div class="field">
+            <label for="severity">Gravità <span aria-hidden="true">*</span></label>
+            <select id="severity" name="severity" required>
+              <option value="" disabled selected>Seleziona gravità</option>
+              <option value="low">Bassa</option>
+              <option value="medium">Media</option>
+              <option value="high">Alta</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="direction">Direzione</label>
+            <select id="direction" name="direction">
+              <option value="unknown" selected>Non specificata</option>
+              <option value="northbound">Nord</option>
+              <option value="southbound">Sud</option>
+              <option value="both">Entrambe</option>
+            </select>
+          </div>
         </div>
 
         <div class="coords-row">
@@ -62,13 +89,57 @@
         </div>
 
         <div class="field">
+          <label for="road-name">Strada (opzionale)</label>
+          <input
+            id="road-name"
+            name="roadName"
+            type="text"
+            placeholder="es. Tangenziale di Napoli"
+          >
+        </div>
+
+        <div class="coords-row">
+          <div class="field">
+            <label for="road-section">Tratto / Uscita (opzionale)</label>
+            <input
+              id="road-section"
+              name="roadSection"
+              type="text"
+              placeholder="es. Uscita Centro"
+            >
+          </div>
+
+          <div class="field">
+            <label for="road-kilometer">Chilometro (opzionale)</label>
+            <input
+              id="road-kilometer"
+              name="roadKilometer"
+              type="number"
+              step="any"
+              placeholder="es. 12.5"
+            >
+          </div>
+        </div>
+
+        <div class="field">
           <label for="description">Descrizione (opzionale)</label>
           <textarea
             id="description"
             name="description"
             rows="3"
+            maxlength="500"
             placeholder="Aggiungi dettagli utili sulla segnalazione..."
           ></textarea>
+        </div>
+
+        <div class="field">
+          <label for="photo-url">URL foto (opzionale)</label>
+          <input
+            id="photo-url"
+            name="photoUrl"
+            type="url"
+            placeholder="https://esempio.it/foto.jpg"
+          >
         </div>
 
         <button type="submit" id="submit-btn" class="btn-primary">

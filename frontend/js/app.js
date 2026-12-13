@@ -1,8 +1,14 @@
 const form = document.getElementById("report-form");
-const categorySelect = document.getElementById("category");
+const eventTypeSelect = document.getElementById("eventType");
+const severitySelect = document.getElementById("severity");
+const directionSelect = document.getElementById("direction");
 const latitudeInput = document.getElementById("latitude");
 const longitudeInput = document.getElementById("longitude");
+const roadNameInput = document.getElementById("road-name");
+const roadSectionInput = document.getElementById("road-section");
+const roadKilometerInput = document.getElementById("road-kilometer");
 const descriptionInput = document.getElementById("description");
+const photoUrlInput = document.getElementById("photo-url");
 const geoBtn = document.getElementById("geo-btn");
 const submitBtn = document.getElementById("submit-btn");
 const statusBox = document.getElementById("form-status");
@@ -22,19 +28,44 @@ function clearStatus() {
   statusBox.className = "status";
 }
 
+function formatRoad(road) {
+  if (!road) {
+    return "Nessuna";
+  }
+  const parts = [
+    road.name,
+    road.section,
+    road.kilometer != null ? `km ${road.kilometer}` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" - ") : "Nessuna";
+}
+
+function formatCoordinates(location) {
+  if (!location || !Array.isArray(location.coordinates) || location.coordinates.length < 2) {
+    return "-";
+  }
+  const [longitude, latitude] = location.coordinates;
+  return `${latitude}, ${longitude}`;
+}
+
 function showBackendResponse(data) {
   const report = data.report || data;
-  const message = data.message || "Segnalazione ricevuta con successo";
+  const message = data.message || "Segnalazione salvata con successo";
 
   responseMessage.textContent = message;
   responseDetails.innerHTML = "";
 
   const fields = [
     ["ID", report.id],
-    ["Categoria", report.category],
-    ["Coordinate", `${report.latitude}, ${report.longitude}`],
+    ["Tipo evento", report.eventType],
+    ["Gravità", report.severity],
+    ["Direzione", report.direction],
+    ["Coordinate", formatCoordinates(report.location)],
+    ["Strada", formatRoad(report.road)],
     ["Descrizione", report.description || "Nessuna"],
-    ["Ricevuta il", report.created_at ? new Date(report.created_at).toLocaleString("it-IT") : "-"],
+    ["Stato", report.status],
+    ["TTL", report.ttl != null ? `${report.ttl}s` : "-"],
+    ["Creata il", report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : "-"],
   ];
 
   for (const [label, value] of fields) {
@@ -91,12 +122,30 @@ form.addEventListener("submit", async (event) => {
   const latitude = Number.parseFloat(latitudeInput.value);
   const longitude = Number.parseFloat(longitudeInput.value);
   const description = descriptionInput.value.trim();
+  const photoUrl = photoUrlInput.value.trim();
+
+  const roadName = roadNameInput.value.trim();
+  const roadSection = roadSectionInput.value.trim();
+  const roadKilometerRaw = roadKilometerInput.value.trim();
+  const hasRoad = roadName.length > 0 || roadSection.length > 0 || roadKilometerRaw.length > 0;
 
   const payload = {
-    category: categorySelect.value,
-    latitude,
-    longitude,
+    eventType: eventTypeSelect.value,
+    severity: severitySelect.value,
+    direction: directionSelect.value || "unknown",
     description: description.length > 0 ? description : null,
+    road: hasRoad
+      ? {
+          name: roadName.length > 0 ? roadName : null,
+          section: roadSection.length > 0 ? roadSection : null,
+          kilometer: roadKilometerRaw.length > 0 ? Number.parseFloat(roadKilometerRaw) : null,
+        }
+      : null,
+    location: {
+      type: "Point",
+      coordinates: [longitude, latitude],
+    },
+    photoUrl: photoUrl.length > 0 ? photoUrl : null,
   };
 
   submitBtn.disabled = true;

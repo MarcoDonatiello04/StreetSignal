@@ -1,8 +1,8 @@
-const API_BASE_URL = "/api";
+const API_BASE_URL = window.API_BASE_URL || "/api";
 
 /**
- * Invia una nuova segnalazione al backend StreetSignal.
- * @param {{ category: string, latitude: number, longitude: number, description: string | null }} payload
+ * Invia una nuova segnalazione al backend StreetSignal conforme a ReportCreate.
+ * @param {object} payload
  * @returns {Promise<object>} La risposta di conferma dal backend.
  */
 async function submitReport(payload) {
