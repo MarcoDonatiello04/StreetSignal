@@ -8,19 +8,28 @@ from app.schemas.report import Report, ReportCreate
 reports = []
 
 
+TTL_BY_EVENT = {
+    "free_flow": 900,
+    "slow_traffic": 1800,
+    "traffic_jam": 2700,
+    "accident": 7200,
+    "roadworks": 86400,
+    "road_closed": 21600,
+    "vehicle_stopped": 3600,
+    "weather": 1800,
+}
+
 def create_report(data: ReportCreate) -> Report:
-    report = Report(
+    return Report(
+        **data.model_dump(),
         id=str(uuid4()),
-        category=data.category,
-        latitude=data.latitude,
-        longitude=data.longitude,
-        description=data.description,
-        created_at=datetime.now(timezone.utc)
+        UserId="TODO",
+        geoCell="TODO",
+        createdAt=datetime.now(timezone.utc),
+        ttl=TTL_BY_EVENT[data.eventType],
+        status="active",
+        isVerified=False
     )
-
-    reports.append(report)
-
-    return report
 
 
 def get_reports():

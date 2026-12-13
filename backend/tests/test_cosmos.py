@@ -13,7 +13,7 @@ def test_cosmos_connection_and_health_db():
         try:
             container = get_container()
             assert container is not None
-            assert await health_db() == {"status": "ok"}
+            assert await health_db() == {"status": "Database connection is healthy"}
         finally:
             await close_cosmos()
 
