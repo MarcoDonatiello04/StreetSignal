@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>StreetSignal — Nuova Segnalazione</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="container">
+    <section class="card" aria-labelledby="page-title">
+      <header class="card-header">
+        <h1 id="page-title">StreetSignal</h1>
+        <p class="subtitle">Invia una nuova segnalazione stradale</p>
+      </header>
+
+      <form id="report-form" class="report-form" novalidate>
+        <div class="field">
+          <label for="eventType">Tipo evento <span aria-hidden="true">*</span></label>
+          <select id="eventType" name="eventType" required>
+            <option value="" disabled selected>Seleziona un evento</option>
+            <option value="accident">Incidente</option>
+            <option value="traffic_jam">Coda / Traffico bloccato</option>
+            <option value="slow_traffic">Rallentamento</option>
+            <option value="free_flow">Traffico scorrevole</option>
+            <option value="roadworks">Lavori in corso</option>
+            <option value="road_closed">Strada chiusa</option>
+            <option value="vehicle_stopped">Veicolo fermo</option>
+            <option value="weather">Meteo avverso</option>
+          </select>
+        </div>
+
+        <div class="coords-row">
+          <div class="field">
+            <label for="severity">Gravità <span aria-hidden="true">*</span></label>
+            <select id="severity" name="severity" required>
+              <option value="" disabled selected>Seleziona gravità</option>
+              <option value="low">Bassa</option>
+              <option value="medium">Media</option>
+              <option value="high">Alta</option>
+            </select>
+          </div>
+
+          <div class="field">
+            <label for="direction">Direzione</label>
+            <select id="direction" name="direction">
+              <option value="unknown" selected>Non specificata</option>
+              <option value="northbound">Nord</option>
+              <option value="southbound">Sud</option>
+              <option value="both">Entrambe</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="coords-row">
+          <div class="field">
+            <label for="latitude">Latitudine <span aria-hidden="true">*</span></label>
+            <input
+              id="latitude"
+              name="latitude"
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              placeholder="es. 45.4642"
+              required
+            >
+          </div>
+
+          <div class="field">
+            <label for="longitude">Longitudine <span aria-hidden="true">*</span></label>
+            <input
+              id="longitude"
+              name="longitude"
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              placeholder="es. 9.1900"
+              required
+            >
+          </div>
+        </div>
+
+        <div class="geo-actions">
+          <button type="button" id="geo-btn" class="btn-secondary">
+            Usa la mia posizione
+          </button>
+        </div>
+
+        <div class="field">
+          <label for="road-name">Strada (opzionale)</label>
+          <input
+            id="road-name"
+            name="roadName"
+            type="text"
+            placeholder="es. Tangenziale di Napoli"
+          >
+        </div>
+
+        <div class="coords-row">
+          <div class="field">
+            <label for="road-section">Tratto / Uscita (opzionale)</label>
+            <input
+              id="road-section"
+              name="roadSection"
+              type="text"
+              placeholder="es. Uscita Centro"
+            >
+          </div>
+
+          <div class="field">
+            <label for="road-kilometer">Chilometro (opzionale)</label>
+            <input
+              id="road-kilometer"
+              name="roadKilometer"
+              type="number"
+              step="any"
+              placeholder="es. 12.5"
+            >
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="description">Descrizione (opzionale)</label>
+          <textarea
+            id="description"
+            name="description"
+            rows="3"
+            maxlength="500"
+            placeholder="Aggiungi dettagli utili sulla segnalazione..."
+          ></textarea>
+        </div>
+
+        <div class="field">
+          <label for="photo-url">URL foto (opzionale)</label>
+          <input
+            id="photo-url"
+            name="photoUrl"
+            type="url"
+            placeholder="https://esempio.it/foto.jpg"
+          >
+        </div>
+
+        <button type="submit" id="submit-btn" class="btn-primary">
+          Invia segnalazione
+        </button>
+
+        <div id="form-status" class="status" role="status" aria-live="polite" hidden></div>
+      </form>
+
+      <section id="backend-response" class="response-box" aria-live="polite" hidden>
+        <h2 class="response-title">Risposta del backend</h2>
+        <p id="response-message" class="response-message"></p>
+        <dl class="response-details" id="response-details"></dl>
+      </section>
+    </section>
+  </main>
+
+  <script defer src="js/reports.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>
