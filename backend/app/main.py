@@ -38,15 +38,8 @@ def liveness():
     return {"status": "backend is alive"}
 
 
-# Definizione dell'endpoint per il controllo dello stato di prontezza dell'applicazione
-@app.get("/health/readiness")
-def readiness():
-    return {"status": "Backend is ready"}
-
-
-# Definizione dell'endpoint per il controllo dello stato di connessione al database
-@app.get("/health/db")
-async def health_db():
+async def _check_database() -> JSONResponse | None:
+    """Verifica la connessione a Cosmos DB e restituisce 503 in caso di errore."""
     try:
         container = get_container()
         await container.read()
@@ -55,6 +48,24 @@ async def health_db():
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "Database connection is unavailable"}
         )
+    return None
+
+
+# Definizione dell'endpoint per il controllo dello stato di prontezza dell'applicazione
+@app.get("/health/readiness")
+async def readiness():
+    error_response = await _check_database()
+    if error_response is not None:
+        return error_response
+    return {"status": "Backend is ready"}
+
+
+# Definizione dell'endpoint per il controllo dello stato di connessione al database
+@app.get("/health/db")
+async def health_db():
+    error_response = await _check_database()
+    if error_response is not None:
+        return error_response
     return {"status": "Database connection is healthy"}
 
 

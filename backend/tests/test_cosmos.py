@@ -1,6 +1,13 @@
 import asyncio
+import os
 
 import pytest
+
+if os.getenv("RUN_COSMOS_INTEGRATION_TESTS") != "1":
+    pytest.skip(
+        "Set RUN_COSMOS_INTEGRATION_TESTS=1 to run Cosmos DB integration tests.",
+        allow_module_level=True,
+    )
 
 from app.database.cosmos import close_cosmos, connect_to_cosmos, get_container
 from app.main import health_db

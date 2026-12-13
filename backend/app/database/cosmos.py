@@ -1,12 +1,10 @@
 
-import logging
 import os
 from pathlib import Path
 
 from azure.cosmos.aio import CosmosClient
+from azure.cosmos.exceptions import CosmosHttpResponseError
 from dotenv import load_dotenv
-
-logger = logging.getLogger("uvicorn.error")
 
 load_dotenv()
 load_dotenv(Path(__file__).resolve().parents[3] / ".env")
@@ -41,13 +39,9 @@ async def connect_to_cosmos():
         await database.read()
         await container.read()
 
-        logger.info("Connessione a Cosmos DB riuscita")
+        print("Connessione a Cosmos DB riuscita!")
 
-    except Exception as exc:
-        logger.error(
-            "Errore durante la connessione a Cosmos DB: error_type=%s",
-            type(exc).__name__,
-        )
+    except Exception:
         await client.close()
         client = None
         container = None
@@ -63,7 +57,7 @@ async def close_cosmos():
         client = None
         container = None
 
-    logger.info("Connessione a Cosmos DB chiusa")
+    print("Connessione a Cosmos DB chiusa.")
 
 
 def get_container():

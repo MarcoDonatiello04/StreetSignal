@@ -1,11 +1,8 @@
-
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from app.database.cosmos_operations import query_items
 from app.schemas.report import Report, ReportCreate
-
-
-reports = []
 
 
 TTL_BY_EVENT = {
@@ -32,5 +29,11 @@ def create_report(data: ReportCreate) -> Report:
     )
 
 
-def get_reports():
-    return reports
+async def get_reports() -> list[Report]:
+    items = await query_items("SELECT * FROM c")
+    return [
+        Report.model_validate(
+            {k: v for k, v in item.items() if not k.startswith("_")}
+        )
+        for item in items
+    ]

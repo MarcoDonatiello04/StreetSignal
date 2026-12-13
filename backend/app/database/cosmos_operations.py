@@ -1,28 +1,5 @@
-import logging
-
-from azure.cosmos.exceptions import CosmosHttpResponseError
-
 from app.database.cosmos import get_container
 
-logger = logging.getLogger("uvicorn.error")
-
-
-def _log_cosmos_error(operation: str, exc: Exception) -> None:
-    """Registra l'errore Cosmos DB senza esporre payload o dati personali."""
-    if isinstance(exc, CosmosHttpResponseError):
-        logger.error(
-            "Errore Cosmos DB (%s): error_type=%s status_code=%s",
-            operation,
-            type(exc).__name__,
-            exc.status_code,
-        )
-        return
-
-    logger.error(
-        "Errore Cosmos DB (%s): error_type=%s",
-        operation,
-        type(exc).__name__,
-    )
 
 
 async def create_item(item: dict):
@@ -33,8 +10,8 @@ async def create_item(item: dict):
         return await container.create_item(
             body=item
         )
-    except Exception as exc:
-        _log_cosmos_error("create_item", exc)
+    except Exception as e:
+        print(f"Errore durante la creazione dell'item: {e}")
         raise
 
 
@@ -47,8 +24,8 @@ async def get_item(item_id: str, partition_key: str):
             item=item_id,
             partition_key=partition_key
         )
-    except Exception as exc:
-        _log_cosmos_error("get_item", exc)
+    except Exception as e:
+        print(f"Errore durante il recupero dell'item: {e}")
         raise
 
 
@@ -67,8 +44,8 @@ async def query_items(
             parameters=parameters or []
         ):
             items.append(item)
-    except Exception as exc:
-        _log_cosmos_error("query_items", exc)
+    except Exception as e:
+        print(f"Errore durante l'esecuzione della query: {e}")
         raise
 
     return items
@@ -83,6 +60,6 @@ async def delete_item(item_id: str, partition_key: str):
             item=item_id,
             partition_key=partition_key
         )
-    except Exception as exc:
-        _log_cosmos_error("delete_item", exc)
+    except Exception as e:
+        print(f"Errore durante l'eliminazione dell'item: {e}")
         raise
