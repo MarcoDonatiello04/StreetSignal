@@ -1,11 +1,24 @@
 
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, status
+from fastapi.responses import JSONResponse
 from app.routes import reports
+from app.database.cosmos import connect_to_cosmos, close_cosmos, get_container
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await connect_to_cosmos()
+    yield
+    await close_cosmos()
+
 
 app = FastAPI(
     title="StreetSignal API",
     description="API per la gestione delle segnalazioni stradali",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 
@@ -16,17 +29,34 @@ def home():
 
 @app.get("/health")
 def health():
-    return {"status": "ok"}
+    return {"status": "backend is ok"}
 
-#Definizione dell'endpoint per il controllo dello stato di salute dell'applicazione
+
+# Definizione dell'endpoint per il controllo dello stato di salute dell'applicazione
 @app.get("/health/liveness")
 def liveness():
-    return {"status": "alive"}
+    return {"status": "backend is alive"}
 
-#Definizione dell'endpoint per il controllo dello stato di prontezza dell'applicazione
+
+# Definizione dell'endpoint per il controllo dello stato di prontezza dell'applicazione
 @app.get("/health/readiness")
 def readiness():
-    return {"status": "ready"}
+    return {"status": "Backend is ready"}
+
+
+# Definizione dell'endpoint per il controllo dello stato di connessione al database
+@app.get("/health/db")
+async def health_db():
+    try:
+        container = get_container()
+        await container.read()
+    except Exception:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "Database connection is unavailable"}
+        )
+    return {"status": "Database connection is healthy"}
 
 
 app.include_router(reports.router)
+

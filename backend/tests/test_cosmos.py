@@ -1,0 +1,26 @@
+import asyncio
+
+import pytest
+
+from app.database.cosmos import close_cosmos, connect_to_cosmos, get_container
+from app.main import health_db
+
+
+def test_cosmos_connection_and_health_db():
+    """Verifica connessione a Cosmos DB ed endpoint dedicato /health/db."""
+    async def _run():
+        await connect_to_cosmos()
+        try:
+            container = get_container()
+            assert container is not None
+            assert await health_db() == {"status": "ok"}
+        finally:
+            await close_cosmos()
+
+        with pytest.raises(RuntimeError):
+            get_container()
+
+        response = await health_db()
+        assert response.status_code == 503
+
+    asyncio.run(_run())
