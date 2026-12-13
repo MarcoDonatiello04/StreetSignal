@@ -11,6 +11,7 @@ class ReportCreate(BaseModel):
         "segnaletica"
     ]
 
+    
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
 
@@ -20,3 +21,8 @@ class ReportCreate(BaseModel):
 class Report(ReportCreate):
     id: str
     created_at: datetime
+
+
+class ReportResponse(BaseModel):
+    message: str
+    report: Report
