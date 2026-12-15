@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StreetSignal — Nuova Segnalazione</title>
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=2">
 </head>
 <body>
   <main class="container">
@@ -132,9 +132,92 @@
         <dl class="response-details" id="response-details"></dl>
       </section>
     </section>
+
+    <section class="card reports-card" aria-labelledby="nearby-heading">
+      <div class="reports-header">
+        <div>
+          <h2 id="nearby-heading">Segnalazioni nelle vicinanze</h2>
+          <p class="subtitle">Cerca segnalazioni entro un raggio dalle coordinate</p>
+        </div>
+      </div>
+
+      <form id="nearby-form" class="nearby-form" novalidate>
+        <div class="field-row">
+          <div class="field">
+            <label for="nearby-latitude">Latitudine</label>
+            <input
+              id="nearby-latitude"
+              name="nearbyLatitude"
+              type="number"
+              step="any"
+              min="-90"
+              max="90"
+              required
+              placeholder="es. 40.8518"
+            >
+          </div>
+
+          <div class="field">
+            <label for="nearby-longitude">Longitudine</label>
+            <input
+              id="nearby-longitude"
+              name="nearbyLongitude"
+              type="number"
+              step="any"
+              min="-180"
+              max="180"
+              required
+              placeholder="es. 14.2681"
+            >
+          </div>
+
+          <div class="field">
+            <label for="nearby-radius">Raggio (m)</label>
+            <input
+              id="nearby-radius"
+              name="nearbyRadius"
+              type="number"
+              min="1"
+              max="5000"
+              step="1"
+              value="1000"
+              required
+            >
+          </div>
+        </div>
+
+        <div class="nearby-actions">
+          <button type="button" id="nearby-geo-btn" class="btn-secondary">
+            Usa la mia posizione
+          </button>
+          <button type="submit" id="nearby-submit-btn" class="btn-primary">
+            Cerca nelle vicinanze
+          </button>
+        </div>
+
+        <div id="nearby-status" class="status" role="status" aria-live="polite" hidden></div>
+      </form>
+
+      <div id="nearby-list" class="reports-list"></div>
+    </section>
+
+    <section class="card reports-card" aria-labelledby="reports-heading">
+      <div class="reports-header">
+        <div>
+          <h2 id="reports-heading">Segnalazioni recenti</h2>
+          <p class="subtitle">Elenco delle segnalazioni salvate</p>
+        </div>
+        <button type="button" id="refresh-reports-btn" class="btn-secondary">
+          Aggiorna
+        </button>
+      </div>
+
+      <div id="reports-status" class="status" role="status" aria-live="polite" hidden></div>
+      <div id="reports-list" class="reports-list"></div>
+    </section>
   </main>
 
-  <script defer src="js/reports.js"></script>
-  <script defer src="js/app.js"></script>
+  <script defer src="js/reports.js?v=2"></script>
+  <script defer src="js/app.js?v=2"></script>
 </body>
 </html>

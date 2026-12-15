@@ -51,6 +51,17 @@ async def query_items(
     return items
 
 
+async def get_items_by_geocells(geocells: list[str]):
+    """Recupera i documenti appartenenti a una lista di geoCell."""
+    if not geocells:
+        return []
+
+    return await query_items(
+        query="SELECT * FROM c WHERE ARRAY_CONTAINS(@geocells, c.geoCell)",
+        parameters=[{"name": "@geocells", "value": list(dict.fromkeys(geocells))}],
+    )
+
+
 async def delete_item(item_id: str, partition_key: str):
     """Elimina un documento tramite ID e partition key."""
     container = get_container()

@@ -1,35 +1,81 @@
 const API_BASE_URL = window.API_BASE_URL || "/api";
 
+async function parseErrorMessage(response) {
+  let errorMessage = `Errore HTTP ${response.status}`;
+  try {
+    const errorData = await response.json();
+    if (typeof errorData.detail === "string") {
+      errorMessage = errorData.detail;
+    } else if (Array.isArray(errorData.detail)) {
+      errorMessage = errorData.detail
+        .map((err) => err.msg || JSON.stringify(err))
+        .join("; ");
+    }
+  } catch {
+    // Mantiene il messaggio HTTP di default se il body non è JSON.
+  }
+  return errorMessage;
+}
+
+async function requestJson(path, options = {}) {
+  const response = await fetch(`${API_BASE_URL}${path}`, options);
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response));
+  }
+  return response.json();
+}
+
 /**
  * Invia una nuova segnalazione al backend StreetSignal conforme a ReportCreate.
  * @param {object} payload
  * @returns {Promise<object>} La risposta di conferma dal backend.
  */
 async function submitReport(payload) {
-  const response = await fetch(`${API_BASE_URL}/reports`, {
+  return requestJson("/reports", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
 
-  if (!response.ok) {
-    let errorMessage = `Errore HTTP ${response.status}`;
-    try {
-      const errorData = await response.json();
-      if (typeof errorData.detail === "string") {
-        errorMessage = errorData.detail;
-      } else if (Array.isArray(errorData.detail)) {
-        errorMessage = errorData.detail
-          .map((err) => err.msg || JSON.stringify(err))
-          .join("; ");
-      }
-    } catch {
-      // Mantiene il messaggio HTTP di default se il body non è JSON.
-    }
-    throw new Error(errorMessage);
-  }
+/**
+ * Recupera la lista delle segnalazioni dal backend StreetSignal.
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchReports() {
+  return requestJson("/reports", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
 
-  return response.json();
+/**
+ * Recupera una singola segnalazione tramite ID.
+ * @param {string} reportId
+ * @returns {Promise<object>}
+ */
+async function fetchReportById(reportId) {
+  return requestJson(`/reports/${encodeURIComponent(reportId)}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
+ * Recupera le segnalazioni entro un raggio (in metri) dalle coordinate indicate.
+ * @param {number} latitude
+ * @param {number} longitude
+ * @param {number} [radius=1000]
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchNearbyReports(latitude, longitude, radius = 1000) {
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    radius: String(radius),
+  });
+  return requestJson(`/reports/nearby?${params.toString()}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
 }

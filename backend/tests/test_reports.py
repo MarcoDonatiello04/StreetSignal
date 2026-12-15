@@ -1,10 +1,32 @@
-from app.schemas.report import GeoJSONPoint, ReportCreate
-from app.services.reports_service import compute_geo_cell, create_report
+import asyncio
+
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
+import geohash2
+import pytest
+
+from app.routes import reports as reports_router
+from app.routes.reports import get_report
+from app.schemas.report import GeoJSONPoint, Report, ReportCreate
+from app.services import reports_service
+from app.services.reports_service import (
+    DEFAULT_GEOCELL_PRECISION,
+    _normalize_cosmos_item,
+    compute_geo_cell,
+    create_report,
+    get_nearby_reports,
+    get_report_by_id,
+)
+from app.utils.geohash_utils import (
+    get_covering_geohashes,
+    haversine_distance_m,
+)
 
 
 def test_compute_geo_cell_uses_lat_lon_order():
     # Napoli: GeoJSON [longitudine, latitudine] = [14.2681, 40.8518]
-    assert compute_geo_cell(14.2681, 40.8518) == "sr60ks"
+    expected = geohash2.encode(40.8518, 14.2681, precision=DEFAULT_GEOCELL_PRECISION)
+    assert compute_geo_cell(14.2681, 40.8518) == expected
     assert compute_geo_cell(14.2681, 40.8518, precision=7) == "sr60ksv"
 
 
@@ -17,7 +39,242 @@ def test_create_report_populates_geo_cell():
 
     report = create_report(payload)
 
-    assert report.geoCell == "sr60ks"
+    expected = geohash2.encode(40.8518, 14.2681, precision=DEFAULT_GEOCELL_PRECISION)
+    assert report.geoCell == expected
     assert report.ttl == 7200
     assert report.status == "active"
     assert report.isVerified is False
+
+
+def test_normalize_cosmos_item_strips_legacy_road_fields():
+    legacy_item = {
+        "id": "report-1",
+        "UserId": "user-1",
+        "geoCell": "sr60ksv",
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "accident",
+        "severity": "high",
+        "road": {
+            "name": "Tangenziale di Napoli",
+            "section": "Uscita Centro",
+            "kilometer": 12.5,
+        },
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+        "_rid": "abc",
+    }
+
+    report = Report.model_validate(_normalize_cosmos_item(legacy_item))
+
+    assert report.road is not None
+    assert report.road.name == "Tangenziale di Napoli"
+
+
+def test_get_report_by_id_found_and_not_found(monkeypatch):
+    sample_item = {
+        "id": "report-42",
+        "UserId": "user-1",
+        "geoCell": "sr60ksv",
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "accident",
+        "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+
+    async def fake_query_items(query, parameters=None):
+        report_id = parameters[0]["value"]
+        return [sample_item] if report_id == "report-42" else []
+
+    monkeypatch.setattr(reports_service, "query_items", fake_query_items)
+
+    found = asyncio.run(get_report_by_id("report-42"))
+    assert found is not None
+    assert found.id == "report-42"
+
+    missing = asyncio.run(get_report_by_id("missing-id"))
+    assert missing is None
+
+
+def test_get_report_route_returns_404_when_missing(monkeypatch):
+    async def fake_get_report_by_id(report_id: str):
+        return None
+
+    monkeypatch.setattr(
+        "app.routes.reports.get_report_by_id", fake_get_report_by_id
+    )
+
+    with pytest.raises(HTTPException) as exc_info:
+        asyncio.run(get_report("missing-id"))
+
+    assert exc_info.value.status_code == 404
+
+
+def test_geohash_utils_covering_precisions_1km_and_no_duplicates():
+    lat, lon = 40.8518, 14.2681
+    assert haversine_distance_m(lat, lon, lat, lon) == 0.0
+
+    # Verifica su più precisioni (5, 6, 7) e assenza di duplicati
+    for precision in (5, 6, 7):
+        cells = get_covering_geohashes(lat, lon, radius_m=1000, precision=precision)
+        assert isinstance(cells, list)
+        assert len(cells) == len(set(cells))
+        assert all(len(c) == precision for c in cells)
+        assert geohash2.encode(lat, lon, precision=precision) in cells
+
+    # Punto a ~900m a nord-est: deve essere coperto con radius=1000
+    target_lat, target_lon = 40.8580, 14.2750
+    dist = haversine_distance_m(lat, lon, target_lat, target_lon)
+    assert 800 < dist < 1000
+
+    covering = get_covering_geohashes(
+        lat, lon, radius_m=1000, precision=DEFAULT_GEOCELL_PRECISION
+    )
+    target_cell = geohash2.encode(
+        target_lat, target_lon, precision=DEFAULT_GEOCELL_PRECISION
+    )
+    assert target_cell in covering
+
+
+def test_covering_geohashes_invalid_inputs():
+    with pytest.raises(ValueError):
+        get_covering_geohashes(40.8518, 14.2681, radius_m=0, precision=6)
+    with pytest.raises(ValueError):
+        get_covering_geohashes(91.0, 14.2681, radius_m=1000, precision=6)
+    with pytest.raises(ValueError):
+        get_covering_geohashes(40.8518, 14.2681, radius_m=1000, precision=0)
+
+
+def test_get_nearby_reports_filters_by_haversine_and_sorts(monkeypatch):
+    origin_lat, origin_lon = 40.8518, 14.2681
+
+    close_item = {
+        "id": "close-1",
+        "UserId": "u1",
+        "geoCell": compute_geo_cell(14.2690, 40.8520),
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "accident",
+        "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2690, 40.8520]},
+    }
+    near_edge_item = {
+        "id": "near-2",
+        "UserId": "u1",
+        "geoCell": compute_geo_cell(14.2750, 40.8580),
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "slow_traffic",
+        "severity": "medium",
+        "location": {"type": "Point", "coordinates": [14.2750, 40.8580]},
+    }
+    outside_item = {
+        "id": "far-3",
+        "UserId": "u1",
+        "geoCell": compute_geo_cell(14.2850, 40.8650),
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "roadworks",
+        "severity": "low",
+        "location": {"type": "Point", "coordinates": [14.2850, 40.8650]},
+    }
+
+    async def fake_get_items_by_geocells(geocells):
+        assert len(geocells) >= 9
+        return [near_edge_item, outside_item, close_item]
+
+    monkeypatch.setattr(
+        reports_service, "get_items_by_geocells", fake_get_items_by_geocells
+    )
+
+    results = asyncio.run(
+        get_nearby_reports(latitude=origin_lat, longitude=origin_lon, radius=1000)
+    )
+
+    assert [r.id for r in results] == ["close-1", "near-2"]
+
+
+def test_nearby_route_validation_and_default_radius(monkeypatch):
+    captured = {}
+
+    async def fake_get_nearby_reports(latitude: float, longitude: float, radius: float):
+        captured["latitude"] = latitude
+        captured["longitude"] = longitude
+        captured["radius"] = radius
+        return []
+
+    monkeypatch.setattr(reports_router, "get_nearby_reports", fake_get_nearby_reports)
+
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+
+    # Parametri obbligatori mancanti -> 422
+    assert client.get("/reports/nearby").status_code == 422
+    # radius oltre il massimo (5000) -> 422
+    assert (
+        client.get("/reports/nearby?latitude=40.85&longitude=14.26&radius=5001").status_code
+        == 422
+    )
+    # radius <= 0 -> 422
+    assert (
+        client.get("/reports/nearby?latitude=40.85&longitude=14.26&radius=0").status_code
+        == 422
+    )
+
+    # Chiamata valida con radius di default (1000)
+    res = client.get("/reports/nearby?latitude=40.8518&longitude=14.2681")
+    assert res.status_code == 200
+    assert res.json() == []
+    assert captured == {"latitude": 40.8518, "longitude": 14.2681, "radius": 1000.0}
+
+
+def test_covering_geohashes_handles_cell_boundaries_diagonals_and_5km_radius():
+    # Punto vicino al bordo nord-est della cella centrale
+    center_hash = geohash2.encode(40.8518, 14.2681, precision=DEFAULT_GEOCELL_PRECISION)
+    c_lat, c_lon, lat_err, lon_err = geohash2.decode_exactly(center_hash)
+    border_lat = c_lat + lat_err * 0.95
+    border_lon = c_lon + lon_err * 0.95
+
+    # Punti in celle diagonali e al confine dei 5 km (5000 m)
+    covering_5km = get_covering_geohashes(
+        border_lat, border_lon, radius_m=5000, precision=DEFAULT_GEOCELL_PRECISION
+    )
+
+    # Verifica punti su 8 direzioni (cardinali + diagonali) entro 5 km
+    delta_lat = 0.031  # ~3.45 km
+    delta_lon = 0.041  # ~3.45 km a lat 40.85 -> diagonale ~4.88 km < 5000 m
+    for d_lat in (-delta_lat, 0.0, delta_lat):
+        for d_lon in (-delta_lon, 0.0, delta_lon):
+            p_lat = border_lat + d_lat
+            p_lon = border_lon + d_lon
+            dist = haversine_distance_m(border_lat, border_lon, p_lat, p_lon)
+            assert dist <= 5000
+            cell = geohash2.encode(p_lat, p_lon, precision=DEFAULT_GEOCELL_PRECISION)
+            assert cell in covering_5km
+
+
+def test_covering_geohashes_handles_antimeridian_and_high_latitude():
+    # Vicino all'antimeridiano (+179.995): punto a -179.995 (~1.1 km) deve essere coperto
+    covering_anti = get_covering_geohashes(
+        0.0, 179.995, radius_m=1500, precision=DEFAULT_GEOCELL_PRECISION
+    )
+    assert len(covering_anti) == len(set(covering_anti))
+    west_cell = geohash2.encode(0.0, -179.995, precision=DEFAULT_GEOCELL_PRECISION)
+    east_cell = geohash2.encode(0.0, 179.995, precision=DEFAULT_GEOCELL_PRECISION)
+    assert west_cell in covering_anti
+    assert east_cell in covering_anti
+
+    # Alta latitudine (85.0): verifica copertura di un punto a ~700m in diagonale
+    high_lat, high_lon = 85.0, 10.0
+    covering_high = get_covering_geohashes(
+        high_lat, high_lon, radius_m=1000, precision=DEFAULT_GEOCELL_PRECISION
+    )
+    assert len(covering_high) == len(set(covering_high))
+    diag_lat, diag_lon = 85.0045, 10.045
+    assert haversine_distance_m(high_lat, high_lon, diag_lat, diag_lon) < 1000
+    diag_cell = geohash2.encode(
+        diag_lat, diag_lon, precision=DEFAULT_GEOCELL_PRECISION
+    )
+    assert diag_cell in covering_high
+
