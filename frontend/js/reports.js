@@ -1,4 +1,6 @@
-const API_BASE_URL = window.API_BASE_URL || "/api";
+function getApiBaseUrl() {
+  return window.API_BASE_URL || "/api";
+}
 
 async function parseErrorMessage(response) {
   let errorMessage = `Errore HTTP ${response.status}`;
@@ -18,7 +20,7 @@ async function parseErrorMessage(response) {
 }
 
 async function requestJson(path, options = {}) {
-  const response = await fetch(`${API_BASE_URL}${path}`, options);
+  const response = await fetch(`${getApiBaseUrl()}${path}`, options);
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }

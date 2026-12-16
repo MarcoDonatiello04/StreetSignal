@@ -3,3 +3,4 @@ dockerfile
 .dockerignore
 .git/
 .DS_Store
+js/config.local.js

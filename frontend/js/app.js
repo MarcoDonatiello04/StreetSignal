@@ -16,14 +16,71 @@ const responseDetails = document.getElementById("response-details");
 const refreshReportsBtn = document.getElementById("refresh-reports-btn");
 const reportsStatusBox = document.getElementById("reports-status");
 const reportsList = document.getElementById("reports-list");
+const reportsCountBadge = document.getElementById("reports-count");
 const nearbyForm = document.getElementById("nearby-form");
 const nearbyLatInput = document.getElementById("nearby-latitude");
 const nearbyLonInput = document.getElementById("nearby-longitude");
 const nearbyRadiusInput = document.getElementById("nearby-radius");
 const nearbyGeoBtn = document.getElementById("nearby-geo-btn");
+const nearbyMapCenterBtn = document.getElementById("nearby-map-center-btn");
 const nearbySubmitBtn = document.getElementById("nearby-submit-btn");
 const nearbyStatusBox = document.getElementById("nearby-status");
 const nearbyList = document.getElementById("nearby-list");
+
+const sidebar = document.getElementById("sidebar");
+const sidebarToggleBtn = document.getElementById("sidebar-toggle");
+const mobileSidebarOpenBtn = document.getElementById("mobile-sidebar-open");
+const tabButtons = document.querySelectorAll(".tab-btn[data-tab]");
+const tabPanels = {
+  reports: document.getElementById("tab-panel-reports"),
+  nearby: document.getElementById("tab-panel-nearby"),
+  new: document.getElementById("tab-panel-new"),
+};
+const severityFilterChips = document.querySelectorAll(".filter-chip[data-severity-filter]");
+const styleButtons = document.querySelectorAll(".style-btn[data-style]");
+const toggle3DBtn = document.getElementById("toggle-3d-btn");
+const map3DControls = document.getElementById("map-3d-controls");
+const mapPitchRange = document.getElementById("map-pitch-range");
+const mapPitchValue = document.getElementById("map-pitch-value");
+const mapRotateLeftBtn = document.getElementById("map-rotate-left-btn");
+const mapRotateRightBtn = document.getElementById("map-rotate-right-btn");
+const mapReset2DBtn = document.getElementById("map-reset-2d-btn");
+const mapLocateBtn = document.getElementById("map-locate-btn");
+const mapFitBtn = document.getElementById("map-fit-btn");
+const mapSearchInput = document.getElementById("map-search-input");
+const mapSearchClearBtn = document.getElementById("map-search-clear");
+const mapSearchLocateBtn = document.getElementById("map-search-locate");
+const mapSearchDropdown = document.getElementById("map-search-dropdown");
+const roadNameClearBtn = document.getElementById("road-name-clear");
+const roadNameDropdown = document.getElementById("road-name-dropdown");
+
+const REFRESH_INTERVAL_MS = 60_000;
+
+const EVENT_TYPE_LABELS = {
+  accident: "Incidente",
+  traffic_jam: "Coda / Traffico bloccato",
+  slow_traffic: "Rallentamento",
+  free_flow: "Traffico scorrevole",
+  roadworks: "Lavori in corso",
+  road_closed: "Strada chiusa",
+  vehicle_stopped: "Veicolo fermo",
+  weather: "Meteo avverso",
+};
+
+const SEVERITY_LABELS = {
+  high: "Alta",
+  medium: "Media",
+  low: "Bassa",
+};
+
+let allReports = [];
+let activeSeverityFilter = "all";
+let activeTab = "reports";
+let selectedReportId = null;
+let isFetchingReports = false;
+let lastFetchTimestamp = 0;
+let lastRenderedSignature = null;
+let refreshTimerId = null;
 
 function showStatus(message, type) {
   statusBox.textContent = message;
@@ -58,8 +115,8 @@ function showBackendResponse(data) {
 
   const fields = [
     ["ID", report.id],
-    ["Tipo evento", report.eventType],
-    ["Gravità", report.severity],
+    ["Tipo evento", EVENT_TYPE_LABELS[report.eventType] || report.eventType],
+    ["Gravità", SEVERITY_LABELS[report.severity] || report.severity],
     ["Direzione", report.direction],
     ["Coordinate", formatCoordinates(report.location)],
     ["GeoCell", report.geoCell || "-"],
@@ -87,76 +144,6 @@ function clearBackendResponse() {
   responseDetails.innerHTML = "";
 }
 
-geoBtn.addEventListener("click", () => {
-  if (!navigator.geolocation) {
-    showStatus("Geolocalizzazione non supportata dal browser.", "error");
-    return;
-  }
-
-  clearStatus();
-  geoBtn.disabled = true;
-  geoBtn.textContent = "Rilevamento...";
-
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      latitudeInput.value = position.coords.latitude.toFixed(6);
-      longitudeInput.value = position.coords.longitude.toFixed(6);
-      geoBtn.disabled = false;
-      geoBtn.textContent = "Usa la mia posizione";
-    },
-    () => {
-      showStatus("Impossibile ottenere la posizione attuale.", "error");
-      geoBtn.disabled = false;
-      geoBtn.textContent = "Usa la mia posizione";
-    }
-  );
-});
-
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  clearStatus();
-  clearBackendResponse();
-
-  if (!form.reportValidity()) {
-    return;
-  }
-
-  const latitude = Number.parseFloat(latitudeInput.value);
-  const longitude = Number.parseFloat(longitudeInput.value);
-  const description = descriptionInput.value.trim();
-  const photoUrl = photoUrlInput.value.trim();
-
-  const roadName = roadNameInput.value.trim();
-
-  const payload = {
-    eventType: eventTypeSelect.value,
-    severity: severitySelect.value,
-    direction: directionSelect.value || "unknown",
-    description: description.length > 0 ? description : null,
-    road: roadName.length > 0 ? { name: roadName } : null,
-    location: {
-      type: "Point",
-      coordinates: [longitude, latitude],
-    },
-    photoUrl: photoUrl.length > 0 ? photoUrl : null,
-  };
-
-  submitBtn.disabled = true;
-  submitBtn.textContent = "Invio in corso...";
-
-  try {
-    const data = await submitReport(payload);
-    showBackendResponse(data);
-    form.reset();
-    await loadReports();
-  } catch (error) {
-    showStatus(`Errore durante l'invio: ${error.message}`, "error");
-  } finally {
-    submitBtn.disabled = false;
-    submitBtn.textContent = "Invia segnalazione";
-  }
-});
-
 function showBoxStatus(box, message, type) {
   box.textContent = message;
   box.className = `status ${type}`;
@@ -167,6 +154,61 @@ function clearBoxStatus(box) {
   box.hidden = true;
   box.textContent = "";
   box.className = "status";
+}
+
+function getFilteredReports() {
+  if (activeSeverityFilter === "all") {
+    return allReports;
+  }
+  return allReports.filter((report) => report.severity === activeSeverityFilter);
+}
+
+function computeListSignature(reports) {
+  if (!Array.isArray(reports) || reports.length === 0) {
+    return `${activeSeverityFilter}:empty`;
+  }
+  const itemsKey = reports
+    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.createdAt || ""}`)
+    .sort()
+    .join(";");
+  return `${activeSeverityFilter}:${itemsKey}`;
+}
+
+function updateReportsView(forceRender = false) {
+  const filtered = getFilteredReports();
+  const nextSignature = computeListSignature(filtered);
+
+  if (reportsCountBadge) {
+    reportsCountBadge.textContent = String(allReports.length);
+  }
+
+  if (forceRender || nextSignature !== lastRenderedSignature) {
+    lastRenderedSignature = nextSignature;
+    renderReportList(
+      reportsList,
+      filtered,
+      activeSeverityFilter === "all"
+        ? "Nessuna segnalazione presente."
+        : "Nessuna segnalazione per la gravità selezionata."
+    );
+  }
+
+  if (window.StreetSignalMap && activeTab !== "nearby") {
+    window.StreetSignalMap.setReports(filtered);
+  }
+}
+
+function selectReportOnMap(report, cardElement) {
+  selectedReportId = report.id || null;
+  document.querySelectorAll(".report-item.is-selected").forEach((el) => {
+    el.classList.remove("is-selected");
+  });
+  if (cardElement) {
+    cardElement.classList.add("is-selected");
+  }
+  if (window.StreetSignalMap) {
+    window.StreetSignalMap.focusReport(report);
+  }
 }
 
 function renderReportList(container, reports, emptyMessage, preserveOrder = false) {
@@ -191,16 +233,21 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
   for (const report of items) {
     const item = document.createElement("article");
     item.className = "report-item";
+    item.tabIndex = 0;
+    if (selectedReportId && report.id === selectedReportId) {
+      item.classList.add("is-selected");
+    }
 
     const header = document.createElement("div");
     header.className = "report-item-header";
 
     const title = document.createElement("strong");
-    title.textContent = report.eventType || "Segnalazione";
+    title.textContent = EVENT_TYPE_LABELS[report.eventType] || report.eventType || "Segnalazione";
 
     const badge = document.createElement("span");
-    badge.className = `badge badge-${report.severity || "low"}`;
-    badge.textContent = report.severity || "-";
+    const sevKey = report.severity || "low";
+    badge.className = `badge badge-${sevKey}`;
+    badge.textContent = SEVERITY_LABELS[sevKey] || sevKey;
 
     header.append(title, badge);
     item.appendChild(header);
@@ -228,50 +275,439 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
     meta.textContent = `${coords} · geoCell: ${report.geoCell || "-"} · ${created}`;
     item.appendChild(meta);
 
+    item.addEventListener("click", () => selectReportOnMap(report, item));
+    item.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        selectReportOnMap(report, item);
+      }
+    });
+
     container.appendChild(item);
   }
 }
 
-async function loadReports() {
-  clearBoxStatus(reportsStatusBox);
-  refreshReportsBtn.disabled = true;
-  refreshReportsBtn.textContent = "Caricamento...";
-
-  try {
-    const reports = await fetchReports();
-    renderReportList(reportsList, reports, "Nessuna segnalazione presente.");
-  } catch (error) {
-    showBoxStatus(reportsStatusBox, `Errore durante il recupero: ${error.message}`, "error");
-  } finally {
-    refreshReportsBtn.disabled = false;
-    refreshReportsBtn.textContent = "Aggiorna";
-  }
-}
-
-nearbyGeoBtn.addEventListener("click", () => {
-  if (!navigator.geolocation) {
-    showBoxStatus(nearbyStatusBox, "Geolocalizzazione non supportata dal browser.", "error");
+async function loadReports({ silent = false } = {}) {
+  if (isFetchingReports) {
     return;
   }
 
+  isFetchingReports = true;
+  if (!silent) {
+    clearBoxStatus(reportsStatusBox);
+    refreshReportsBtn.disabled = true;
+    refreshReportsBtn.textContent = "Caricamento...";
+  }
+
+  try {
+    const reports = await fetchReports();
+    lastFetchTimestamp = Date.now();
+    allReports = Array.isArray(reports) ? reports : [];
+    clearBoxStatus(reportsStatusBox);
+    updateReportsView();
+  } catch (error) {
+    // Mantiene i marker e i dati già caricati in caso di errore temporaneo del backend.
+    showBoxStatus(reportsStatusBox, `Errore durante il recupero: ${error.message}`, "error");
+  } finally {
+    isFetchingReports = false;
+    if (!silent) {
+      refreshReportsBtn.disabled = false;
+      refreshReportsBtn.textContent = "Aggiorna";
+    }
+  }
+}
+
+function startPeriodicRefresh() {
+  if (refreshTimerId !== null || document.hidden) {
+    return;
+  }
+  refreshTimerId = setInterval(() => {
+    if (!document.hidden) {
+      loadReports({ silent: true });
+    }
+  }, REFRESH_INTERVAL_MS);
+}
+
+function stopPeriodicRefresh() {
+  if (refreshTimerId !== null) {
+    clearInterval(refreshTimerId);
+    refreshTimerId = null;
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    stopPeriodicRefresh();
+    return;
+  }
+
+  if (Date.now() - lastFetchTimestamp >= REFRESH_INTERVAL_MS) {
+    loadReports({ silent: true });
+  }
+  startPeriodicRefresh();
+});
+
+/* --- Tabs & Sidebar --- */
+function switchTab(tabName) {
+  if (!tabPanels[tabName]) return;
+  activeTab = tabName;
+
+  tabButtons.forEach((btn) => {
+    const isTarget = btn.dataset.tab === tabName;
+    btn.classList.toggle("is-active", isTarget);
+    btn.setAttribute("aria-selected", String(isTarget));
+  });
+
+  Object.entries(tabPanels).forEach(([name, panel]) => {
+    const isTarget = name === tabName;
+    panel.classList.toggle("is-active", isTarget);
+    panel.hidden = !isTarget;
+  });
+
+  if (tabName === "reports" && window.StreetSignalMap) {
+    window.StreetSignalMap.setReports(getFilteredReports());
+  }
+}
+
+tabButtons.forEach((btn) => {
+  btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+});
+
+function setSidebarCollapsed(collapsed) {
+  sidebar.classList.toggle("is-collapsed", collapsed);
+  sidebarToggleBtn.setAttribute("aria-expanded", String(!collapsed));
+  if (mobileSidebarOpenBtn) {
+    mobileSidebarOpenBtn.hidden = !collapsed;
+  }
+  setTimeout(() => {
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.resize();
+    }
+  }, 240);
+}
+
+sidebarToggleBtn.addEventListener("click", () => {
+  const isCollapsed = sidebar.classList.contains("is-collapsed");
+  setSidebarCollapsed(!isCollapsed);
+});
+
+if (mobileSidebarOpenBtn) {
+  mobileSidebarOpenBtn.addEventListener("click", () => {
+    setSidebarCollapsed(false);
+  });
+}
+
+/* --- Severity Filter Chips --- */
+severityFilterChips.forEach((chip) => {
+  chip.addEventListener("click", () => {
+    activeSeverityFilter = chip.dataset.severityFilter || "all";
+    severityFilterChips.forEach((el) => {
+      el.classList.toggle("is-active", el === chip);
+    });
+    updateReportsView(true);
+  });
+});
+
+/* --- Map Style Switcher & Quick Actions --- */
+styleButtons.forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const styleId = btn.dataset.style;
+    styleButtons.forEach((el) => {
+      const isSelected = el === btn;
+      el.classList.toggle("is-active", isSelected);
+      el.setAttribute("aria-pressed", String(isSelected));
+    });
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.setStyle(styleId);
+    }
+  });
+});
+
+/* --- Modalità 3D & Controlli Fotocamera --- */
+function sync3DControlsUI(enabled, pitch = 0) {
+  if (toggle3DBtn) {
+    toggle3DBtn.classList.toggle("is-active", enabled);
+    toggle3DBtn.setAttribute("aria-pressed", String(enabled));
+  }
+  if (map3DControls) {
+    map3DControls.hidden = !enabled;
+  }
+  if (mapPitchRange && mapPitchValue) {
+    const rounded = Math.round(pitch);
+    mapPitchRange.value = String(rounded);
+    mapPitchValue.textContent = `${rounded}°`;
+  }
+}
+
+function set3DModeEnabled(enabled) {
+  if (!window.StreetSignalMap) return;
+  const result = window.StreetSignalMap.set3DMode(enabled);
+  if (!result.enabled && enabled) {
+    sync3DControlsUI(false, 0);
+    if (result.reason === "webgl_unsupported") {
+      showBoxStatus(
+        reportsStatusBox,
+        "WebGL non supportato dal dispositivo: mantenuta la modalità 2D.",
+        "error"
+      );
+    }
+    return;
+  }
+  sync3DControlsUI(result.enabled, result.pitch || 0);
+}
+
+if (toggle3DBtn) {
+  toggle3DBtn.addEventListener("click", () => {
+    const currentlyActive = window.StreetSignalMap?.is3DActive?.() || false;
+    set3DModeEnabled(!currentlyActive);
+  });
+}
+
+if (mapPitchRange) {
+  mapPitchRange.addEventListener("input", () => {
+    const pitch = Number(mapPitchRange.value);
+    if (mapPitchValue) {
+      mapPitchValue.textContent = `${pitch}°`;
+    }
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.setPitch(pitch);
+    }
+  });
+}
+
+if (mapRotateLeftBtn) {
+  mapRotateLeftBtn.addEventListener("click", () => {
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.rotateBy(-30);
+    }
+  });
+}
+
+if (mapRotateRightBtn) {
+  mapRotateRightBtn.addEventListener("click", () => {
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.rotateBy(30);
+    }
+  });
+}
+
+if (mapReset2DBtn) {
+  mapReset2DBtn.addEventListener("click", () => {
+    set3DModeEnabled(false);
+  });
+}
+
+/* --- Azioni rapide mappa & Barra superiore --- */
+if (mapLocateBtn) {
+  mapLocateBtn.addEventListener("click", async () => {
+    mapLocateBtn.disabled = true;
+    try {
+      await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 16 });
+    } finally {
+      mapLocateBtn.disabled = false;
+    }
+  });
+}
+
+if (mapSearchLocateBtn) {
+  mapSearchLocateBtn.addEventListener("click", async () => {
+    mapSearchLocateBtn.disabled = true;
+    try {
+      const pos = await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 16 });
+      const road = await window.StreetSignalLocation.reverseGeocodeRoad(pos.latitude, pos.longitude);
+      if (road && mapSearchInput) {
+        mapSearchInput.value = road;
+        if (mapSearchClearBtn) mapSearchClearBtn.hidden = false;
+      }
+    } finally {
+      mapSearchLocateBtn.disabled = false;
+    }
+  });
+}
+
+if (mapFitBtn) {
+  mapFitBtn.addEventListener("click", () => {
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.fitToReports();
+    }
+  });
+}
+
+/* --- Barra di ricerca superiore stile Google Maps --- */
+window.StreetSignalAutocomplete.attach({
+  input: mapSearchInput,
+  dropdown: mapSearchDropdown,
+  clearBtn: mapSearchClearBtn,
+  onGetLocation: async () => {
+    const pos = await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 16 });
+    const road = await window.StreetSignalLocation.reverseGeocodeRoad(pos.latitude, pos.longitude);
+    if (road && mapSearchInput) {
+      mapSearchInput.value = road;
+      if (mapSearchClearBtn) mapSearchClearBtn.hidden = false;
+    }
+  },
+  onSelectPlace: (place) => {
+    if (mapSearchInput) {
+      mapSearchInput.value = place.label;
+      if (mapSearchClearBtn) mapSearchClearBtn.hidden = false;
+    }
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.centerOn(place.longitude, place.latitude, 16);
+    }
+    if (activeTab === "new") {
+      latitudeInput.value = place.latitude.toFixed(6);
+      longitudeInput.value = place.longitude.toFixed(6);
+      roadNameInput.value = place.streetName || place.label;
+      if (roadNameClearBtn) roadNameClearBtn.hidden = false;
+    } else if (activeTab === "nearby") {
+      nearbyLatInput.value = place.latitude.toFixed(6);
+      nearbyLonInput.value = place.longitude.toFixed(6);
+    }
+  },
+});
+
+/* --- Completamento strada nel form Nuova Segnalazione --- */
+async function fillFormWithCurrentLocation() {
+  clearStatus();
+  geoBtn.disabled = true;
+  geoBtn.textContent = "Rilevamento...";
+
+  try {
+    const pos = await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 16 });
+    latitudeInput.value = pos.latitude.toFixed(6);
+    longitudeInput.value = pos.longitude.toFixed(6);
+
+    const detectedRoad = await window.StreetSignalLocation.reverseGeocodeRoad(pos.latitude, pos.longitude);
+    if (detectedRoad) {
+      roadNameInput.value = detectedRoad;
+      if (roadNameClearBtn) roadNameClearBtn.hidden = false;
+    }
+
+    if (pos.source === "ip") {
+      showStatus("Posizione approssimativa rilevata tramite rete e mostrata sulla mappa.", "success");
+    } else if (pos.source === "fallback") {
+      showStatus("Geolocalizzazione precisa non disponibile: usato il centro mappa attuale.", "success");
+    }
+  } finally {
+    geoBtn.disabled = false;
+    geoBtn.textContent = "Usa la mia posizione";
+  }
+}
+
+window.StreetSignalAutocomplete.attach({
+  input: roadNameInput,
+  dropdown: roadNameDropdown,
+  clearBtn: roadNameClearBtn,
+  onGetLocation: fillFormWithCurrentLocation,
+  onSelectPlace: (place) => {
+    roadNameInput.value = place.streetName || place.label;
+    if (roadNameClearBtn) roadNameClearBtn.hidden = false;
+    latitudeInput.value = place.latitude.toFixed(6);
+    longitudeInput.value = place.longitude.toFixed(6);
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.centerOn(place.longitude, place.latitude, 16);
+    }
+  },
+});
+
+/* --- Form Nuova Segnalazione --- */
+geoBtn.addEventListener("click", fillFormWithCurrentLocation);
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  clearStatus();
+  clearBackendResponse();
+
+  if (!form.reportValidity()) {
+    return;
+  }
+
+  const latitude = Number.parseFloat(latitudeInput.value);
+  const longitude = Number.parseFloat(longitudeInput.value);
+  const description = descriptionInput.value.trim();
+  const photoUrl = photoUrlInput.value.trim();
+  const roadName = roadNameInput.value.trim();
+
+  const payload = {
+    eventType: eventTypeSelect.value,
+    severity: severitySelect.value,
+    direction: directionSelect.value || "unknown",
+    description: description.length > 0 ? description : null,
+    road: roadName.length > 0 ? { name: roadName } : null,
+    location: {
+      type: "Point",
+      coordinates: [longitude, latitude],
+    },
+    photoUrl: photoUrl.length > 0 ? photoUrl : null,
+  };
+
+  submitBtn.disabled = true;
+  submitBtn.textContent = "Invio in corso...";
+
+  try {
+    const data = await submitReport(payload);
+    showBackendResponse(data);
+    form.reset();
+
+    const createdReport = data.report || data;
+    if (createdReport && createdReport.id) {
+      allReports = [
+        createdReport,
+        ...allReports.filter((item) => item.id !== createdReport.id),
+      ];
+      lastRenderedSignature = null;
+      if (reportsCountBadge) {
+        reportsCountBadge.textContent = String(allReports.length);
+      }
+      renderReportList(
+        reportsList,
+        getFilteredReports(),
+        "Nessuna segnalazione presente."
+      );
+
+      if (window.StreetSignalMap) {
+        if (activeSeverityFilter === "all" || createdReport.severity === activeSeverityFilter) {
+          window.StreetSignalMap.addReport(createdReport);
+        }
+        window.StreetSignalMap.focusReport(createdReport);
+      }
+    }
+  } catch (error) {
+    showStatus(`Errore durante l'invio: ${error.message}`, "error");
+  } finally {
+    submitBtn.disabled = false;
+    submitBtn.textContent = "Invia segnalazione";
+  }
+});
+
+/* --- Ricerca nelle vicinanze --- */
+nearbyGeoBtn.addEventListener("click", async () => {
   clearBoxStatus(nearbyStatusBox);
   nearbyGeoBtn.disabled = true;
   nearbyGeoBtn.textContent = "Rilevamento...";
 
-  navigator.geolocation.getCurrentPosition(
-    (position) => {
-      nearbyLatInput.value = position.coords.latitude.toFixed(6);
-      nearbyLonInput.value = position.coords.longitude.toFixed(6);
-      nearbyGeoBtn.disabled = false;
-      nearbyGeoBtn.textContent = "Usa la mia posizione";
-    },
-    () => {
-      showBoxStatus(nearbyStatusBox, "Impossibile ottenere la posizione attuale.", "error");
-      nearbyGeoBtn.disabled = false;
-      nearbyGeoBtn.textContent = "Usa la mia posizione";
-    }
-  );
+  try {
+    const pos = await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 14 });
+    nearbyLatInput.value = pos.latitude.toFixed(6);
+    nearbyLonInput.value = pos.longitude.toFixed(6);
+  } finally {
+    nearbyGeoBtn.disabled = false;
+    nearbyGeoBtn.textContent = "Usa la mia posizione";
+  }
 });
+
+if (nearbyMapCenterBtn) {
+  nearbyMapCenterBtn.addEventListener("click", () => {
+    clearBoxStatus(nearbyStatusBox);
+    const center = window.StreetSignalMap ? window.StreetSignalMap.getCenter() : null;
+    if (!center) {
+      showBoxStatus(nearbyStatusBox, "Mappa non ancora pronta per leggere il centro.", "error");
+      return;
+    }
+    nearbyLatInput.value = center.latitude.toFixed(6);
+    nearbyLonInput.value = center.longitude.toFixed(6);
+  });
+}
 
 nearbyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -301,6 +737,10 @@ nearbyForm.addEventListener("submit", async (event) => {
       `Trovate ${reports.length} segnalazioni entro ${radius} m (ordinate dalla più vicina).`,
       "success"
     );
+    if (window.StreetSignalMap) {
+      window.StreetSignalMap.setReports(reports);
+      window.StreetSignalMap.centerOn(longitude, latitude, 14);
+    }
   } catch (error) {
     showBoxStatus(nearbyStatusBox, `Errore durante la ricerca: ${error.message}`, "error");
   } finally {
@@ -309,5 +749,44 @@ nearbyForm.addEventListener("submit", async (event) => {
   }
 });
 
-refreshReportsBtn.addEventListener("click", loadReports);
-loadReports();
+refreshReportsBtn.addEventListener("click", () => loadReports({ silent: false }));
+
+/* --- Inizializzazione --- */
+(async () => {
+  if (window.StreetSignalMap) {
+    await window.StreetSignalMap.init({
+      onMapClick: ({ latitude, longitude }) => {
+        if (activeTab === "new") {
+          latitudeInput.value = latitude.toFixed(6);
+          longitudeInput.value = longitude.toFixed(6);
+        } else if (activeTab === "nearby") {
+          nearbyLatInput.value = latitude.toFixed(6);
+          nearbyLonInput.value = longitude.toFixed(6);
+        }
+      },
+      onCameraChange: ({ pitch, is3DEnabled }) => {
+        if (is3DEnabled && mapPitchRange && mapPitchValue) {
+          mapPitchRange.value = String(pitch);
+          mapPitchValue.textContent = `${pitch}°`;
+        }
+      },
+    });
+    const is3D = window.StreetSignalMap.is3DActive();
+    sync3DControlsUI(is3D, is3D ? 52 : 0);
+  }
+
+  await loadReports({ silent: false });
+  startPeriodicRefresh();
+
+  // Se il permesso di geolocalizzazione è già concesso, mostra subito il puntino blu sulla mappa.
+  if (navigator.permissions && typeof navigator.permissions.query === "function") {
+    try {
+      const perm = await navigator.permissions.query({ name: "geolocation" });
+      if (perm.state === "granted") {
+        window.StreetSignalLocation.obtainCurrentPosition({ centerMap: false });
+      }
+    } catch {
+      // Ignora se Permissions API non supporta geolocation.
+    }
+  }
+})();
