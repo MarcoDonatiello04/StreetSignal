@@ -1,91 +1,173 @@
-from app.database.cosmos import get_container
+import logging
 
+from app.database.cosmos import (
+    POPULATE_INDEX_METRICS,
+    POPULATE_QUERY_METRICS,
+    get_container,
+)
+from app.database.cosmos_metrics import (
+    CosmosMetricsHook,
+    log_crud_metrics,
+    log_query_metrics,
+)
+
+logger = logging.getLogger(__name__)
 
 
 async def create_item(item: dict):
-    """Inserisce un nuovo documento nel container Cosmos DB."""
+    """Inserisce un nuovo documento nel container Cosmos DB e registra le RU consumate."""
     container = get_container()
+    hook = CosmosMetricsHook("CREATE")
 
     try:
-        return await container.create_item(
-            body=item
+        result = await container.create_item(
+            body=item,
+            response_hook=hook,
         )
-    except Exception as e:
-        print(f"Errore durante la creazione dell'item: {e}")
+        log_crud_metrics("CREATE", hook, partition_key=item.get("geoCell"))
+        return result
+    except Exception:
+        logger.exception("Errore durante la creazione dell'item su Cosmos DB")
         raise
 
 
 async def get_item(item_id: str, partition_key: str):
-    """Recupera un documento tramite ID e partition key."""
+    """Recupera un documento tramite ID e partition key e registra le RU consumate."""
     container = get_container()
+    hook = CosmosMetricsHook("READ")
 
     try:
-        return await container.read_item(
+        result = await container.read_item(
             item=item_id,
-            partition_key=partition_key
+            partition_key=partition_key,
+            response_hook=hook,
         )
-    except Exception as e:
-        print(f"Errore durante il recupero dell'item: {e}")
+        log_crud_metrics("READ", hook, partition_key=partition_key)
+        return result
+    except Exception:
+        logger.exception("Errore durante il recupero dell'item su Cosmos DB")
         raise
-
 
 
 async def query_items(
     query: str,
     parameters: list[dict] | None = None,
-    partition_key: str | None = None
+    partition_key: str | None = None,
+    *,
+    populate_query_metrics: bool | None = None,
+    populate_index_metrics: bool | None = None,
+    _metrics_collector: list[CosmosMetricsHook] | None = None,
+    _geo_cell: str | None = None,
 ):
-    """Esegue una query SQL, eventualmente limitandola a una partizione."""
+    """
+    Esegue una query SQL, eventualmente limitandola a una partizione,
+    e registra RU, Query Metrics e Index Metrics (se abilitate).
+    """
     container = get_container()
+    hook = CosmosMetricsHook("QUERY")
+
+    use_query_metrics = (
+        POPULATE_QUERY_METRICS
+        if populate_query_metrics is None
+        else populate_query_metrics
+    )
+    use_index_metrics = (
+        POPULATE_INDEX_METRICS
+        if populate_index_metrics is None
+        else populate_index_metrics
+    )
 
     items = []
-
     try:
-        async for item in container.query_items(
-            query=query,
-            parameters=parameters or [],
-            partition_key=partition_key
-        ):
+        query_kwargs: dict = {
+            "query": query,
+            "parameters": parameters or [],
+            "populate_query_metrics": use_query_metrics,
+            "populate_index_metrics": use_index_metrics,
+            "response_hook": hook,
+        }
+        if partition_key is not None:
+            query_kwargs["partition_key"] = partition_key
+
+        async for item in container.query_items(**query_kwargs):
             items.append(item)
 
-    except Exception as e:
-        print(f"Errore durante l'esecuzione della query: {e}")
+        log_query_metrics(
+            hook,
+            documents_count=len(items),
+            partition_key=partition_key,
+            geo_cell=_geo_cell,
+        )
+        if _metrics_collector is not None:
+            _metrics_collector.append(hook)
+
+        return items
+    except Exception:
+        logger.exception("Errore durante l'esecuzione della query su Cosmos DB")
         raise
 
-    return items
 
-
-async def get_items_by_geocells(geocells: list[str]):
-    """Recupera i documenti interrogando separatamente ogni geoCell."""
+async def get_items_by_geocells(
+    geocells: list[str],
+    *,
+    populate_query_metrics: bool | None = None,
+    populate_index_metrics: bool | None = None,
+):
+    """
+    Recupera i documenti interrogando separatamente ogni geoCell (single-partition)
+    e registra le RU per singola geoCell, il numero di query e il totale complessivo.
+    """
     if not geocells:
         return []
 
     unique_geocells = list(dict.fromkeys(geocells))
     items = []
+    per_geocell_hooks: list[tuple[str, CosmosMetricsHook]] = []
 
     for geo_cell in unique_geocells:
+        collector: list[CosmosMetricsHook] = []
         results = await query_items(
-            query="SELECT * FROM c WHERE c.geoCell = @geoCell",
-            parameters=[
-                {"name": "@geoCell", "value": geo_cell}
-            ],
-            partition_key=geo_cell
+            query="SELECT * FROM c",
+            partition_key=geo_cell,
+            populate_query_metrics=populate_query_metrics,
+            populate_index_metrics=populate_index_metrics,
+            _metrics_collector=collector,
+            _geo_cell=geo_cell,
         )
-
         items.extend(results)
+        if collector:
+            per_geocell_hooks.append((geo_cell, collector[0]))
+
+    # Somma le RU già raccolte per singola geoCell senza effettuare un secondo conteggio
+    total_ru = sum(hook.total_ru for _, hook in per_geocell_hooks)
+    ru_by_geocell = {
+        geo_cell: round(hook.total_ru, 4) for geo_cell, hook in per_geocell_hooks
+    }
+
+    logger.info(
+        "[Cosmos DB] GET_ITEMS_BY_GEOCELLS | Query eseguite: %d | Documenti totali: %d "
+        "| RU totali: %.2f | RU per geoCell: %s",
+        len(unique_geocells),
+        len(items),
+        total_ru,
+        ru_by_geocell,
+    )
 
     return items
 
 
 async def delete_item(item_id: str, partition_key: str):
-    """Elimina un documento tramite ID e partition key."""
+    """Elimina un documento tramite ID e partition key e registra le RU consumate."""
     container = get_container()
+    hook = CosmosMetricsHook("DELETE")
 
     try:
         await container.delete_item(
             item=item_id,
-            partition_key=partition_key
+            partition_key=partition_key,
+            response_hook=hook,
         )
-    except Exception as e:
-        print(f"Errore durante l'eliminazione dell'item: {e}")
+        log_crud_metrics("DELETE", hook, partition_key=partition_key)
+    except Exception:
+        logger.exception("Errore durante l'eliminazione dell'item su Cosmos DB")
         raise
