@@ -29,11 +29,13 @@ async def get_item(item_id: str, partition_key: str):
         raise
 
 
+
 async def query_items(
     query: str,
-    parameters: list[dict] | None = None
+    parameters: list[dict] | None = None,
+    partition_key: str | None = None
 ):
-    """Esegue una query SQL e restituisce i documenti trovati."""
+    """Esegue una query SQL, eventualmente limitandola a una partizione."""
     container = get_container()
 
     items = []
@@ -41,9 +43,11 @@ async def query_items(
     try:
         async for item in container.query_items(
             query=query,
-            parameters=parameters or []
+            parameters=parameters or [],
+            partition_key=partition_key
         ):
             items.append(item)
+
     except Exception as e:
         print(f"Errore durante l'esecuzione della query: {e}")
         raise
@@ -52,14 +56,25 @@ async def query_items(
 
 
 async def get_items_by_geocells(geocells: list[str]):
-    """Recupera i documenti appartenenti a una lista di geoCell."""
+    """Recupera i documenti interrogando separatamente ogni geoCell."""
     if not geocells:
         return []
 
-    return await query_items(
-        query="SELECT * FROM c WHERE ARRAY_CONTAINS(@geocells, c.geoCell)",
-        parameters=[{"name": "@geocells", "value": list(dict.fromkeys(geocells))}],
-    )
+    unique_geocells = list(dict.fromkeys(geocells))
+    items = []
+
+    for geo_cell in unique_geocells:
+        results = await query_items(
+            query="SELECT * FROM c WHERE c.geoCell = @geoCell",
+            parameters=[
+                {"name": "@geoCell", "value": geo_cell}
+            ],
+            partition_key=geo_cell
+        )
+
+        items.extend(results)
+
+    return items
 
 
 async def delete_item(item_id: str, partition_key: str):
