@@ -1,5 +1,7 @@
 import logging
 
+from azure.cosmos.exceptions import CosmosResourceExistsError
+
 from app.database.cosmos import (
     POPULATE_INDEX_METRICS,
     POPULATE_QUERY_METRICS,
@@ -14,8 +16,16 @@ from app.database.cosmos_metrics import (
 logger = logging.getLogger(__name__)
 
 
-async def create_item(item: dict, container_name: str = "reports"):
-    """Inserisce un nuovo documento nel container Cosmos DB e registra le RU consumate."""
+async def create_item(
+    item: dict,
+    container_name: str = "reports",
+    partition_key_field: str = "geoCell",
+):
+    """Inserisce un nuovo documento nel container Cosmos DB e registra le RU consumate.
+
+    Un documento già esistente solleva CosmosResourceExistsError (409) senza log di errore:
+    per alcuni container (EventParticipants) è un esito atteso.
+    """
     container = get_container(container_name)
     hook = CosmosMetricsHook("CREATE")
 
@@ -24,8 +34,10 @@ async def create_item(item: dict, container_name: str = "reports"):
             body=item,
             response_hook=hook,
         )
-        log_crud_metrics("CREATE", hook, partition_key=item.get("geoCell"))
+        log_crud_metrics("CREATE", hook, partition_key=item.get(partition_key_field))
         return result
+    except CosmosResourceExistsError:
+        raise
     except Exception:
         logger.exception("Errore durante la creazione dell'item su Cosmos DB")
         raise
@@ -160,6 +172,30 @@ async def get_items_by_geocells(
     )
 
     return items
+
+
+async def patch_item(
+    item_id: str,
+    partition_key: str,
+    operations: list[dict],
+    container_name: str = "reports",
+):
+    """Applica operazioni di patch atomiche (set, incr, ...) e restituisce il documento aggiornato."""
+    container = get_container(container_name)
+    hook = CosmosMetricsHook("PATCH")
+
+    try:
+        result = await container.patch_item(
+            item=item_id,
+            partition_key=partition_key,
+            patch_operations=operations,
+            response_hook=hook,
+        )
+        log_crud_metrics("PATCH", hook, partition_key=partition_key)
+        return result
+    except Exception:
+        logger.exception("Errore durante la patch dell'item su Cosmos DB")
+        raise
 
 
 async def delete_item(item_id: str, partition_key: str, container_name: str = "reports"):

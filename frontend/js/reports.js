@@ -28,6 +28,20 @@ async function requestJson(path, options = {}) {
 }
 
 /**
+ * Identificativo anonimo del dispositivo, inviato come X-User-Id finché non c'è autenticazione.
+ * @returns {string}
+ */
+function getClientUserId() {
+  const key = "streetsignal.userId";
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+/**
  * Invia una nuova segnalazione al backend StreetSignal conforme a ReportCreate.
  * @param {object} payload
  * @returns {Promise<object>} La risposta di conferma dal backend.
@@ -35,7 +49,7 @@ async function requestJson(path, options = {}) {
 async function submitReport(payload) {
   return requestJson("/reports", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-User-Id": getClientUserId() },
     body: JSON.stringify(payload),
   });
 }

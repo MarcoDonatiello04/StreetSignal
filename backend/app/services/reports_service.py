@@ -66,7 +66,7 @@ def _normalize_cosmos_item(item: dict) -> dict:
     return cleaned
 
 
-def _to_report(item: dict) -> Report | None:
+def parse_report_item(item: dict) -> Report | None:
     """Valida un documento come Report; i Report legacy senza eventId vengono scartati."""
     cleaned = _normalize_cosmos_item(item)
     if not cleaned.get("eventId"):
@@ -78,7 +78,7 @@ def _to_report(item: dict) -> Report | None:
 async def get_reports() -> list[Report]:
     """Recupera tutte le segnalazioni presenti su Cosmos DB e le valida come Report."""
     items = await query_items("SELECT * FROM c")
-    return [r for r in map(_to_report, items) if r is not None]
+    return [r for r in map(parse_report_item, items) if r is not None]
 
 
 async def get_report_by_id(report_id: str) -> Report | None:
@@ -89,7 +89,7 @@ async def get_report_by_id(report_id: str) -> Report | None:
     )
     if not items:
         return None
-    return _to_report(items[0])
+    return parse_report_item(items[0])
 
 
 async def get_nearby_reports(
@@ -110,7 +110,7 @@ async def get_nearby_reports(
 
     nearby: list[tuple[float, Report]] = []
     for item in items:
-        report = _to_report(item)
+        report = parse_report_item(item)
         if report is None:
             continue
         rep_lon, rep_lat = report.location.coordinates

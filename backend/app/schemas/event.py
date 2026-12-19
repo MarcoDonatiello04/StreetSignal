@@ -3,7 +3,13 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
 
-from app.schemas.report import EventType, GeoJSONPoint, Severity
+from app.schemas.report import (
+    USER_ID_MAX_LENGTH,
+    USER_ID_PATTERN,
+    EventType,
+    GeoJSONPoint,
+    Severity,
+)
 
 # Numero minimo di utenti distinti per confermare un evento
 CONFIRMATION_THRESHOLD = 3
@@ -47,7 +53,7 @@ class EventParticipant(BaseModel):
     """Utente distinto che ha segnalato un evento (container EventParticipants, partition key /eventId)."""
 
     eventId: str = Field(min_length=1)
-    userId: str = Field(min_length=1, max_length=255, pattern=r"^[^/\\?#]+$")
+    userId: str = Field(min_length=1, max_length=USER_ID_MAX_LENGTH, pattern=USER_ID_PATTERN)
     firstReportedAt: datetime
     lastReportedAt: datetime
     ttl: int = Field(gt=0)

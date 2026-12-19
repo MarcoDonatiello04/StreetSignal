@@ -41,6 +41,10 @@ class GeoJSONPoint(BaseModel):
         return value
 
 
+# userId diventa l'id dei documenti EventParticipants: niente caratteri vietati negli id Cosmos
+USER_ID_PATTERN = r"^[^/\\?#]+$"
+USER_ID_MAX_LENGTH = 255
+
 EventType = Literal[
     "free_flow",
     "slow_traffic",

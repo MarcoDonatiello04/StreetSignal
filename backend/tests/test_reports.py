@@ -83,9 +83,9 @@ def test_legacy_report_fields_are_mapped_or_skipped():
         "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
     }
     # Senza eventId il documento legacy viene scartato invece di far fallire l'endpoint
-    assert reports_service._to_report(legacy) is None
+    assert reports_service.parse_report_item(legacy) is None
 
-    report = reports_service._to_report({**legacy, "eventId": "e1"})
+    report = reports_service.parse_report_item({**legacy, "eventId": "e1"})
     assert report.userId == "TODO"
 
 
@@ -326,3 +326,30 @@ def test_covering_geohashes_handles_antimeridian_and_high_latitude():
     )
     assert diag_cell in covering_high
 
+
+
+def test_post_report_passes_user_header_to_association_service(monkeypatch):
+    seen = []
+
+    async def fake_submit_report(data, user_id):
+        seen.append(user_id)
+        return create_report(data, user_id=user_id, event_id="e1")
+
+    monkeypatch.setattr(reports_router, "submit_report", fake_submit_report)
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+    body = {
+        "eventType": "accident",
+        "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+
+    res = client.post("/reports", json=body, headers={"X-User-Id": "device-1"})
+    assert res.status_code == 201 and res.json()["eventId"] == "e1"
+    assert client.post("/reports", json=body).status_code == 201
+    assert seen == ["device-1", "anonymous"]
+    # Caratteri non ammessi in un id Cosmos DB
+    assert client.post("/reports", json=body, headers={"X-User-Id": "a/b"}).status_code == 422
+    # eventId è assegnato dal server
+    assert client.post("/reports", json={**body, "eventId": "x"}).status_code == 422

@@ -1,11 +1,8 @@
-from uuid import uuid4
+from fastapi import APIRouter, Header, HTTPException, Query, status
 
-from fastapi import APIRouter, HTTPException, Query, status
-
-from app.database.cosmos_operations import create_item
-from app.schemas.report import Report, ReportCreate
+from app.schemas.report import USER_ID_MAX_LENGTH, USER_ID_PATTERN, Report, ReportCreate
+from app.services.event_association_service import submit_report
 from app.services.reports_service import (
-    create_report,
     get_nearby_reports,
     get_report_by_id,
     get_reports,
@@ -18,21 +15,25 @@ router = APIRouter(
 
 
 @router.post("", response_model=Report, status_code=status.HTTP_201_CREATED)
-async def add_report(data: ReportCreate):
-    """Crea una nuova segnalazione e la salva su Cosmos DB."""
-    # shortcut: utente fisso e un nuovo Event per ogni Report finché non esistono
-    # autenticazione e associazione geografica Report -> Event
-    report = create_report(data, user_id="anonymous", event_id=str(uuid4()))
-
+async def add_report(
+    data: ReportCreate,
+    # shortcut: identificativo dichiarato dal client, non autenticato; sostituire con l'utente del token
+    user_id: str = Header(
+        default="anonymous",
+        alias="X-User-Id",
+        min_length=1,
+        max_length=USER_ID_MAX_LENGTH,
+        pattern=USER_ID_PATTERN,
+    ),
+):
+    """Crea una nuova segnalazione, la associa a un Event e la salva su Cosmos DB."""
     try:
-        await create_item(report.model_dump(mode="json"))
+        return await submit_report(data, user_id)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il salvataggio del report su Cosmos DB"
         )
-
-    return report
 
 
 @router.get("", response_model=list[Report])
