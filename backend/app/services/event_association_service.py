@@ -59,7 +59,12 @@ async def _compensate(*deletions: tuple[str, str, str]) -> None:
 
 
 async def _register_participant(event_id: str, user_id: str, now: datetime, ttl: int) -> bool:
-    """Registra l'utente nell'Event. Restituisce True se è un partecipante nuovo."""
+    """Registra l'utente nell'Event in modo idempotente. True se il documento è stato creato ora.
+
+    id = userId nella partizione /eventId: la create stessa è il controllo "ha già partecipato?",
+    senza finestra tra lettura e scrittura; due richieste concorrenti dello stesso utente
+    ottengono una 201 e una 409.
+    """
     participant = EventParticipant(
         eventId=event_id, userId=user_id, firstReportedAt=now, lastReportedAt=now, ttl=ttl
     )
@@ -97,7 +102,7 @@ async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime
         latitudeSum=data.location.coordinates[1],
         longitudeSum=data.location.coordinates[0],
         reportCount=1,
-        uniqueReporterCount=1,
+        countedUserIds=[user_id],
         firstReportedAt=now,
         lastReportedAt=now,
         createdAt=now,
@@ -126,8 +131,11 @@ async def _attach_to_event(
     ttl = TTL_BY_EVENT[data.eventType]
     report = create_report(data, user_id=user_id, event_id=event.id)
 
-    is_new_user = await _register_participant(event.id, user_id, now, ttl)
-    participant_undo = [(user_id, event.id, "participants")] if is_new_user else []
+    # Il contatore non dipende dall'esito di questa create ma da countedUserIds nell'Event:
+    # se un tentativo precedente ha registrato il partecipante senza riuscire ad aggiornare
+    # l'Event (409 qui, utente non conteggiato), l'aggiornamento qui sotto lo recupera.
+    is_new_participant = await _register_participant(event.id, user_id, now, ttl)
+    participant_undo = [(user_id, event.id, "participants")] if is_new_participant else []
 
     try:
         await create_item(report.model_dump(mode="json"))
@@ -136,7 +144,7 @@ async def _attach_to_event(
         raise
 
     try:
-        await update_event_with_report(event.id, event.geoCell, report, is_new_user)
+        await update_event_with_report(event.id, event.geoCell, report)
     except Exception:
         await _compensate((report.id, report.geoCell, "reports"), *participant_undo)
         raise

@@ -34,7 +34,12 @@ class Event(BaseModel):
     latitudeSum: float
     longitudeSum: float
     reportCount: int = Field(ge=1)
-    uniqueReporterCount: int = Field(ge=1)
+    # Utenti già conteggiati in uniqueReporterCount. Sta nello stesso documento del contatore,
+    # così "conta l'utente una sola volta" e "aggiorna il contatore" avvengono nella stessa
+    # scrittura condizionata dall'ETag e restano idempotenti anche dopo errori parziali.
+    # shortcut: lista non limitata, adeguata a decine/centinaia di utenti per Event;
+    # oltre, spostare il conteggio su EventParticipants con un flag per documento
+    countedUserIds: list[str] = Field(min_length=1)
     firstReportedAt: datetime
     lastReportedAt: datetime
     createdAt: datetime
@@ -53,6 +58,12 @@ class Event(BaseModel):
             )
         )
 
+    # Derivato da countedUserIds: un valore letto da Cosmos viene ignorato e ricalcolato
+    @computed_field
+    @property
+    def uniqueReporterCount(self) -> int:
+        return len(self.countedUserIds)
+
     # Derivato dai contatori: un valore "status" letto da Cosmos viene ignorato e ricalcolato
     @computed_field
     @property
@@ -63,6 +74,8 @@ class Event(BaseModel):
 
     @model_validator(mode="after")
     def check_counters_and_dates(self):
+        if len(set(self.countedUserIds)) != len(self.countedUserIds):
+            raise ValueError("countedUserIds contiene utenti duplicati")
         if self.uniqueReporterCount > self.reportCount:
             raise ValueError("uniqueReporterCount non può superare reportCount")
         if self.lastReportedAt < self.firstReportedAt:

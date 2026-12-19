@@ -344,3 +344,104 @@ def test_recalculate_event_without_reports_changes_nothing(db, monkeypatch):
     monkeypatch.setattr(events_service, "query_items", no_reports)
     assert asyncio.run(events_service.recalculate_event(event["id"], event["geoCell"])) is None
     assert db.events() == [event]
+
+
+# --- Utenti distinti (EventParticipants) --------------------------------------
+
+
+def participants_of(db, event_id):
+    return sorted(uid for (eid, uid) in db.data["participants"] if eid == event_id)
+
+
+def test_participants_first_user(db):
+    report = submit(LAT, LON, user="alice")
+    [event] = db.events()
+    assert event["uniqueReporterCount"] == 1 and event["status"] == "pending"
+    doc = db.data["participants"][(report.eventId, "alice")]
+    assert doc["id"] == "alice" and doc["eventId"] == report.eventId
+
+
+def test_participants_second_user(db):
+    first = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="bob")
+    [event] = db.events()
+    assert event["uniqueReporterCount"] == 2 and event["status"] == "pending"
+    assert participants_of(db, first.eventId) == ["alice", "bob"]
+
+
+def test_participants_third_user_confirms(db):
+    first = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="bob")
+    [event] = db.events()
+    assert event["status"] == "pending"
+    submit(*offset(LAT, LON, north_m=5), user="carol")
+    [event] = db.events()
+    assert event["uniqueReporterCount"] == 3 and event["status"] == "confirmed"
+    assert participants_of(db, first.eventId) == ["alice", "bob", "carol"]
+
+
+def test_participants_same_user_many_reports_is_idempotent(db):
+    first = submit(LAT, LON, user="alice")
+    for meters in (3, 6, 9):
+        submit(*offset(LAT, LON, east_m=meters), user="alice")
+    [event] = db.events()
+    assert event["reportCount"] == 4
+    assert event["uniqueReporterCount"] == 1 and event["status"] == "pending"
+    assert participants_of(db, first.eventId) == ["alice"]
+
+
+def test_participants_concurrent_requests_same_user(db):
+    first = submit(LAT, LON, user="alice")
+
+    async def same_user_twice():
+        data = [
+            ReportCreate(
+                eventType="accident",
+                severity="high",
+                location=GeoJSONPoint(coordinates=(lon, lat)),
+            )
+            for lat, lon in (offset(LAT, LON, north_m=4), offset(LAT, LON, east_m=4))
+        ]
+        return await asyncio.gather(
+            assoc.submit_report(data[0], "bob"), assoc.submit_report(data[1], "bob")
+        )
+
+    asyncio.run(same_user_twice())
+    [event] = db.events()
+    assert event["reportCount"] == 3
+    assert event["uniqueReporterCount"] == 2 and event["status"] == "pending"
+    assert participants_of(db, first.eventId) == ["alice", "bob"]
+    assert db.etag_conflicts >= 1  # le due scritture si sono contese l'Event
+
+
+def test_participants_counter_update_failure_does_not_confirm(db):
+    first = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="bob")
+    db.fail.add(("replace", "events"))
+    with pytest.raises(RuntimeError):
+        submit(*offset(LAT, LON, north_m=5), user="carol")
+    [event] = db.events()
+    # Il contatore non è stato aggiornato: l'Event non risulta confermato
+    assert event["uniqueReporterCount"] == 2 and event["status"] == "pending"
+    assert event["reportCount"] == 2 and len(db.reports()) == 2
+    assert participants_of(db, first.eventId) == ["alice", "bob"]
+
+
+def test_participants_recovery_after_partial_update(db):
+    first = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="bob")
+    # Aggiornamento dell'Event e compensazione falliscono: resta il partecipante di carol
+    db.fail.update({("replace", "events"), ("delete", "participants")})
+    with pytest.raises(RuntimeError):
+        submit(*offset(LAT, LON, north_m=5), user="carol")
+    assert participants_of(db, first.eventId) == ["alice", "bob", "carol"]
+    [event] = db.events()
+    assert event["uniqueReporterCount"] == 2 and event["status"] == "pending"
+
+    # Al Report successivo carol riceve 409 sul partecipante ma viene comunque conteggiata,
+    # perché l'Event non la elenca ancora tra gli utenti conteggiati
+    db.fail.clear()
+    submit(*offset(LAT, LON, north_m=6), user="carol")
+    [event] = db.events()
+    assert event["uniqueReporterCount"] == 3 and event["status"] == "confirmed"
+    assert event["reportCount"] == 3

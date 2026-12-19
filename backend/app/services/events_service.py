@@ -98,19 +98,23 @@ async def get_reports_by_event(
     return grouped
 
 
-def add_report_to_event(
-    event: Event, report: Report, is_new_user: bool, now: datetime
-) -> Event:
+def add_report_to_event(event: Event, report: Report, now: datetime) -> Event:
     """Nuovo stato dell'Event dopo l'associazione di un Report (aggiornamento incrementale).
 
     La media si ottiene da somme delle coordinate originali, non mediando la vecchia media.
+    L'utente entra nel conteggio solo se non c'è già: riapplicare la stessa modifica
+    (retry dopo 412, richieste concorrenti dello stesso utente) non lo conta due volte.
     """
     longitude, latitude = report.location.coordinates
-    return event.model_copy(update={
+    counted = event.countedUserIds
+    if report.userId not in counted:
+        counted = [*counted, report.userId]
+    return Event.model_validate({
+        **event.model_dump(),
         "latitudeSum": event.latitudeSum + latitude,
         "longitudeSum": event.longitudeSum + longitude,
         "reportCount": event.reportCount + 1,
-        "uniqueReporterCount": event.uniqueReporterCount + (1 if is_new_user else 0),
+        "countedUserIds": counted,
         "severity": combine_severity(event.severity, report.severity),
         "lastReportedAt": max(event.lastReportedAt, report.createdAt),
         "updatedAt": now,
@@ -133,7 +137,7 @@ def rebuild_event_from_reports(event: Event, reports: list[Report], now: datetim
         "latitudeSum": sum(r.location.coordinates[1] for r in reports),
         "longitudeSum": sum(r.location.coordinates[0] for r in reports),
         "reportCount": len(reports),
-        "uniqueReporterCount": len({r.userId for r in reports}),
+        "countedUserIds": sorted({r.userId for r in reports}),
         "severity": severity,
         "firstReportedAt": min(r.createdAt for r in reports),
         "lastReportedAt": max(r.createdAt for r in reports),
@@ -162,13 +166,11 @@ async def _update_event(event_id: str, geo_cell: str, change) -> Event | None:
     raise EventUpdateConflictError(event_id)
 
 
-async def update_event_with_report(
-    event_id: str, geo_cell: str, report: Report, is_new_user: bool
-) -> Event:
+async def update_event_with_report(event_id: str, geo_cell: str, report: Report) -> Event:
     """Aggiorna l'Event dopo l'associazione di un Report, gestendo la concorrenza con gli ETag."""
     now = datetime.now(timezone.utc)
     return await _update_event(
-        event_id, geo_cell, lambda event: add_report_to_event(event, report, is_new_user, now)
+        event_id, geo_cell, lambda event: add_report_to_event(event, report, now)
     )
 
 
