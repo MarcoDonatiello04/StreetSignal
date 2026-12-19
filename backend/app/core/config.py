@@ -12,3 +12,6 @@ EVENT_AGGREGATION_DISTANCE_M = float(os.getenv("EVENT_AGGREGATION_DISTANCE_M", "
 
 if EVENT_AGGREGATION_DISTANCE_M <= 0:
     raise ValueError("EVENT_AGGREGATION_DISTANCE_M deve essere maggiore di zero")
+
+# Tentativi di aggiornamento di un Event in caso di conflitto ETag (412) prima di arrendersi.
+EVENT_UPDATE_MAX_ATTEMPTS = 5

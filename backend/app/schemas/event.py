@@ -14,6 +14,14 @@ from app.schemas.report import (
 # Numero minimo di utenti distinti per confermare un evento
 CONFIRMATION_THRESHOLD = 3
 
+# Regola di severity dell'Event: vale la più alta ricevuta, non si abbassa mai
+SEVERITY_RANK: dict[str, int] = {"low": 0, "medium": 1, "high": 2}
+
+
+def combine_severity(current: Severity, new: Severity) -> Severity:
+    """Severity dell'Event dopo un nuovo Report: la maggiore tra le due."""
+    return new if SEVERITY_RANK[new] > SEVERITY_RANK[current] else current
+
 
 class Event(BaseModel):
     """Problema stradale aggregato da più Report (container Events, partition key /geoCell)."""
@@ -22,8 +30,9 @@ class Event(BaseModel):
     geoCell: str
     eventType: EventType
     severity: Severity
-    # Posizione rappresentativa dell'evento, GeoJSON [longitudine, latitudine]
-    location: GeoJSONPoint
+    # Somme delle coordinate originali dei Report: la media si aggiorna senza rileggerli
+    latitudeSum: float
+    longitudeSum: float
     reportCount: int = Field(ge=1)
     uniqueReporterCount: int = Field(ge=1)
     firstReportedAt: datetime
@@ -31,6 +40,18 @@ class Event(BaseModel):
     createdAt: datetime
     updatedAt: datetime
     ttl: int = Field(gt=0)
+
+    # Posizione rappresentativa = media delle coordinate dei Report, GeoJSON [lon, lat].
+    # Derivata dalle somme: un valore "location" letto da Cosmos viene ignorato e ricalcolato
+    @computed_field
+    @property
+    def location(self) -> GeoJSONPoint:
+        return GeoJSONPoint(
+            coordinates=(
+                self.longitudeSum / self.reportCount,
+                self.latitudeSum / self.reportCount,
+            )
+        )
 
     # Derivato dai contatori: un valore "status" letto da Cosmos viene ignorato e ricalcolato
     @computed_field
@@ -46,6 +67,7 @@ class Event(BaseModel):
             raise ValueError("uniqueReporterCount non può superare reportCount")
         if self.lastReportedAt < self.firstReportedAt:
             raise ValueError("lastReportedAt non può precedere firstReportedAt")
+        self.location  # la media deve essere una coordinata valida
         return self
 
 

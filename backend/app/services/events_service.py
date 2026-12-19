@@ -1,9 +1,29 @@
-from app.core.config import EVENT_AGGREGATION_DISTANCE_M, GEOCELL_PRECISION
-from app.database.cosmos_operations import get_items_by_geocells
-from app.schemas.event import Event
+import logging
+from datetime import datetime, timezone
+
+from azure.cosmos.exceptions import CosmosAccessConditionFailedError
+
+from app.core.config import (
+    EVENT_AGGREGATION_DISTANCE_M,
+    EVENT_UPDATE_MAX_ATTEMPTS,
+    GEOCELL_PRECISION,
+)
+from app.database.cosmos_operations import (
+    get_item,
+    get_items_by_geocells,
+    query_items,
+    replace_item,
+)
+from app.schemas.event import Event, combine_severity
 from app.schemas.report import EventType, Report
 from app.services.reports_service import parse_report_item
 from app.utils.geohash_utils import get_search_geohashes, haversine_distance_m
+
+logger = logging.getLogger(__name__)
+
+
+class EventUpdateConflictError(Exception):
+    """L'Event è stato modificato da altre richieste per troppi tentativi consecutivi."""
 
 
 def filter_events_by_distance(
@@ -56,9 +76,10 @@ async def get_reports_by_event(
 ) -> dict[str, list[Report]]:
     """Recupera i Report validi associati agli Event indicati, raggruppati per eventId.
 
-    Ogni Report di un Event dista al più max_distance_m dalla posizione dell'Event, che a sua
-    volta dista al più max_distance_m dalla nuova segnalazione: basta quindi cercare entro
-    2 * max_distance_m dal punto della nuova segnalazione.
+    I Report validi di un Event distano a coppie al più max_distance_m (regola anti-catena).
+    Se l'Event è compatibile, tutti i suoi Report stanno entro max_distance_m dal punto; se uno
+    sta entro max_distance_m, gli altri stanno entro 2 * max_distance_m. Cercare entro
+    2 * max_distance_m basta quindi a vedere tutti i Report che decidono la compatibilità.
     """
     if not event_ids:
         return {}
@@ -75,3 +96,98 @@ async def get_reports_by_event(
         if report is not None and report.eventId in grouped:
             grouped[report.eventId].append(report)
     return grouped
+
+
+def add_report_to_event(
+    event: Event, report: Report, is_new_user: bool, now: datetime
+) -> Event:
+    """Nuovo stato dell'Event dopo l'associazione di un Report (aggiornamento incrementale).
+
+    La media si ottiene da somme delle coordinate originali, non mediando la vecchia media.
+    """
+    longitude, latitude = report.location.coordinates
+    return event.model_copy(update={
+        "latitudeSum": event.latitudeSum + latitude,
+        "longitudeSum": event.longitudeSum + longitude,
+        "reportCount": event.reportCount + 1,
+        "uniqueReporterCount": event.uniqueReporterCount + (1 if is_new_user else 0),
+        "severity": combine_severity(event.severity, report.severity),
+        "lastReportedAt": max(event.lastReportedAt, report.createdAt),
+        "updatedAt": now,
+        "ttl": report.ttl,
+    })
+
+
+def rebuild_event_from_reports(event: Event, reports: list[Report], now: datetime) -> Event | None:
+    """Ricalcola da zero posizione, contatori, date e severity a partire dai Report validi.
+
+    Restituisce None se l'Event non ha più Report validi.
+    """
+    if not reports:
+        return None
+    severity = reports[0].severity
+    for r in reports[1:]:
+        severity = combine_severity(severity, r.severity)
+    return Event.model_validate({
+        **event.model_dump(),
+        "latitudeSum": sum(r.location.coordinates[1] for r in reports),
+        "longitudeSum": sum(r.location.coordinates[0] for r in reports),
+        "reportCount": len(reports),
+        "uniqueReporterCount": len({r.userId for r in reports}),
+        "severity": severity,
+        "firstReportedAt": min(r.createdAt for r in reports),
+        "lastReportedAt": max(r.createdAt for r in reports),
+        "updatedAt": now,
+    })
+
+
+async def _update_event(event_id: str, geo_cell: str, change) -> Event | None:
+    """Legge l'Event, applica `change(event) -> Event | None` e lo salva con controllo ETag.
+
+    Su 412 (Event modificato da un'altra richiesta) rilegge e riapplica la modifica, così
+    nessun aggiornamento concorrente viene sovrascritto.
+    """
+    for attempt in range(1, EVENT_UPDATE_MAX_ATTEMPTS + 1):
+        doc = await get_item(event_id, geo_cell, container_name="events")
+        updated = change(Event.model_validate(doc))
+        if updated is None:
+            return None
+        try:
+            saved = await replace_item(
+                updated.model_dump(mode="json"), doc["_etag"], container_name="events"
+            )
+            return Event.model_validate(saved)
+        except CosmosAccessConditionFailedError:
+            logger.info("Conflitto ETag sull'Event %s (tentativo %d)", event_id, attempt)
+    raise EventUpdateConflictError(event_id)
+
+
+async def update_event_with_report(
+    event_id: str, geo_cell: str, report: Report, is_new_user: bool
+) -> Event:
+    """Aggiorna l'Event dopo l'associazione di un Report, gestendo la concorrenza con gli ETag."""
+    now = datetime.now(timezone.utc)
+    return await _update_event(
+        event_id, geo_cell, lambda event: add_report_to_event(event, report, is_new_user, now)
+    )
+
+
+async def recalculate_event(event_id: str, geo_cell: str) -> Event | None:
+    """Ricalcolo completo di un Event dai suoi Report validi, per correggere inconsistenze.
+
+    Usa una query cross-partition su Reports (eventId): adatta a correzioni puntuali,
+    non al percorso di creazione. Se non restano Report validi l'Event non viene modificato.
+    """
+    items = await query_items(
+        "SELECT * FROM c WHERE c.eventId = @eventId",
+        parameters=[{"name": "@eventId", "value": event_id}],
+        container_name="reports",
+    )
+    reports = [r for r in map(parse_report_item, items) if r is not None]
+    now = datetime.now(timezone.utc)
+    result = await _update_event(
+        event_id, geo_cell, lambda event: rebuild_event_from_reports(event, reports, now)
+    )
+    if result is None:
+        logger.warning("Event %s senza Report validi: nessun ricalcolo eseguito", event_id)
+    return result

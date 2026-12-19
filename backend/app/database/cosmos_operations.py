@@ -1,6 +1,10 @@
 import logging
 
-from azure.cosmos.exceptions import CosmosResourceExistsError
+from azure.core import MatchConditions
+from azure.cosmos.exceptions import (
+    CosmosAccessConditionFailedError,
+    CosmosResourceExistsError,
+)
 
 from app.database.cosmos import (
     POPULATE_INDEX_METRICS,
@@ -172,6 +176,37 @@ async def get_items_by_geocells(
     )
 
     return items
+
+
+async def replace_item(
+    item: dict,
+    etag: str,
+    container_name: str = "reports",
+    partition_key_field: str = "geoCell",
+):
+    """Sostituisce un documento solo se il suo ETag non è cambiato (concorrenza ottimistica).
+
+    Se un'altra richiesta lo ha modificato nel frattempo solleva
+    CosmosAccessConditionFailedError (412), che il chiamante gestisce rileggendo e riprovando.
+    """
+    container = get_container(container_name)
+    hook = CosmosMetricsHook("REPLACE")
+
+    try:
+        result = await container.replace_item(
+            item=item["id"],
+            body=item,
+            etag=etag,
+            match_condition=MatchConditions.IfNotModified,
+            response_hook=hook,
+        )
+        log_crud_metrics("REPLACE", hook, partition_key=item.get(partition_key_field))
+        return result
+    except CosmosAccessConditionFailedError:
+        raise
+    except Exception:
+        logger.exception("Errore durante la sostituzione dell'item su Cosmos DB")
+        raise
 
 
 async def patch_item(

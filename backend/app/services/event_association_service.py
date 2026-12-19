@@ -9,7 +9,11 @@ from app.core.config import EVENT_AGGREGATION_DISTANCE_M
 from app.database.cosmos_operations import create_item, delete_item, patch_item
 from app.schemas.event import Event, EventParticipant
 from app.schemas.report import Report, ReportCreate
-from app.services.events_service import find_candidate_events, get_reports_by_event
+from app.services.events_service import (
+    find_candidate_events,
+    get_reports_by_event,
+    update_event_with_report,
+)
 from app.services.reports_service import TTL_BY_EVENT, create_report
 from app.utils.geohash_utils import haversine_distance_m
 
@@ -27,7 +31,7 @@ def select_event(
 
     Confrontare il punto con ogni Report (e non solo con la posizione dell'Event o con
     l'ultimo Report) impedisce le aggregazioni a catena. `candidates` è già ordinato
-    per distanza dalla posizione dell'Event; un Event senza Report validi è scartato.
+    per distanza dalla posizione media dell'Event; un Event senza Report validi è scartato.
     """
     for event, _distance in candidates:
         reports = reports_by_event.get(event.id) or []
@@ -89,7 +93,9 @@ async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime
         geoCell=report.geoCell,
         eventType=data.eventType,
         severity=data.severity,
-        location=data.location,  # posizione della prima segnalazione
+        # La posizione (media) coincide con le coordinate della prima segnalazione
+        latitudeSum=data.location.coordinates[1],
+        longitudeSum=data.location.coordinates[0],
         reportCount=1,
         uniqueReporterCount=1,
         firstReportedAt=now,
@@ -116,7 +122,7 @@ async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime
 async def _attach_to_event(
     data: ReportCreate, user_id: str, event: Event, now: datetime
 ) -> Report:
-    """Salva il Report sull'Event esistente e aggiorna i contatori in modo atomico."""
+    """Salva il Report sull'Event esistente e aggiorna l'Event con controllo ETag."""
     ttl = TTL_BY_EVENT[data.eventType]
     report = create_report(data, user_id=user_id, event_id=event.id)
 
@@ -129,33 +135,11 @@ async def _attach_to_event(
         await _compensate(*participant_undo)
         raise
 
-    operations = [
-        {"op": "incr", "path": "/reportCount", "value": 1},
-        {"op": "set", "path": "/lastReportedAt", "value": now.isoformat()},
-        {"op": "set", "path": "/updatedAt", "value": now.isoformat()},
-        {"op": "set", "path": "/ttl", "value": ttl},
-    ]
-    if is_new_user:
-        operations.append({"op": "incr", "path": "/uniqueReporterCount", "value": 1})
-
     try:
-        # incr è atomico lato Cosmos: report simultanei non perdono incrementi
-        updated = await patch_item(event.id, event.geoCell, operations, container_name="events")
+        await update_event_with_report(event.id, event.geoCell, report, is_new_user)
     except Exception:
         await _compensate((report.id, report.geoCell, "reports"), *participant_undo)
         raise
-
-    # Lo stato salvato serve alle query; il modello lo ricalcola comunque dai contatori
-    status = Event.model_validate(updated).status
-    if updated.get("status") != status:
-        try:
-            await patch_item(
-                event.id, event.geoCell,
-                [{"op": "set", "path": "/status", "value": status}],
-                container_name="events",
-            )
-        except Exception:
-            logger.warning("Aggiornamento stato dell'Event %s non riuscito", event.id)
     return report
 
 
@@ -165,7 +149,8 @@ async def submit_report(data: ReportCreate, user_id: str) -> Report:
     radius = EVENT_AGGREGATION_DISTANCE_M
     now = datetime.now(timezone.utc)
 
-    candidates = await find_candidate_events(longitude, latitude, data.eventType, radius)
+    # Filtro largo (2 * raggio): la media può spostarsi; la regola esatta la applica select_event
+    candidates = await find_candidate_events(longitude, latitude, data.eventType, 2 * radius)
     reports_by_event = await get_reports_by_event(
         [event.id for event, _ in candidates], longitude, latitude, radius
     )

@@ -2,7 +2,11 @@ import asyncio
 import math
 
 import pytest
-from azure.cosmos.exceptions import CosmosResourceExistsError, CosmosResourceNotFoundError
+from azure.cosmos.exceptions import (
+    CosmosAccessConditionFailedError,
+    CosmosResourceExistsError,
+    CosmosResourceNotFoundError,
+)
 
 from app.core.config import EVENT_AGGREGATION_DISTANCE_M, GEOCELL_PRECISION
 from app.schemas.report import GeoJSONPoint, ReportCreate
@@ -28,6 +32,13 @@ class FakeCosmos:
     def __init__(self):
         self.data = {name: {} for name in PK_FIELD}
         self.fail = set()  # es. {("create", "reports")}
+        self.etag_conflicts = 0
+        self._version = 0
+
+    def _stamp(self, doc):
+        self._version += 1
+        doc["_etag"] = f'"{self._version}"'
+        return doc
 
     def _check(self, op, container):
         if (op, container) in self.fail:
@@ -38,8 +49,28 @@ class FakeCosmos:
         key = (item[PK_FIELD[container_name]], item["id"])
         if key in self.data[container_name]:
             raise CosmosResourceExistsError(message="Conflict")
-        self.data[container_name][key] = dict(item)
-        return item
+        self.data[container_name][key] = self._stamp(dict(item))
+        return dict(self.data[container_name][key])
+
+    async def get_item(self, item_id, partition_key, container_name="reports"):
+        doc = self.data[container_name].get((partition_key, item_id))
+        if doc is None:
+            raise CosmosResourceNotFoundError(message="Not found")
+        snapshot = dict(doc)
+        await asyncio.sleep(0)  # lascia interlacciare richieste concorrenti
+        return snapshot
+
+    async def replace_item(self, item, etag, container_name="reports", partition_key_field="geoCell"):
+        self._check("replace", container_name)
+        key = (item[PK_FIELD[container_name]], item["id"])
+        current = self.data[container_name].get(key)
+        if current is None:
+            raise CosmosResourceNotFoundError(message="Not found")
+        if current["_etag"] != etag:
+            self.etag_conflicts += 1
+            raise CosmosAccessConditionFailedError(message="Precondition failed")
+        self.data[container_name][key] = self._stamp(dict(item))
+        return dict(self.data[container_name][key])
 
     async def delete_item(self, item_id, partition_key, container_name="reports"):
         self._check("delete", container_name)
@@ -77,7 +108,8 @@ def db(monkeypatch):
     fake = FakeCosmos()
     for name in ("create_item", "delete_item", "patch_item"):
         monkeypatch.setattr(assoc, name, getattr(fake, name))
-    monkeypatch.setattr(events_service, "get_items_by_geocells", fake.get_items_by_geocells)
+    for name in ("get_items_by_geocells", "get_item", "replace_item"):
+        monkeypatch.setattr(events_service, name, getattr(fake, name))
     return fake
 
 
@@ -101,6 +133,9 @@ def test_first_report_creates_pending_event(db):
     assert event["reportCount"] == 1 and event["uniqueReporterCount"] == 1
     assert event["status"] == "pending"
     assert event["location"]["coordinates"] == [LON, LAT]
+    assert event["latitudeSum"] == LAT and event["longitudeSum"] == LON
+    assert event["severity"] == "high"
+    assert event["firstReportedAt"] == event["lastReportedAt"]
     assert event["geoCell"] == encode_geohash(LAT, LON, GEOCELL_PRECISION)
     assert (event["id"], "alice") in db.data["participants"]
     assert db.reports()[0]["location"]["coordinates"] == [LON, LAT]
@@ -113,8 +148,9 @@ def test_report_is_attached_to_existing_event(db):
     [event] = db.events()
     assert event["reportCount"] == 2 and event["uniqueReporterCount"] == 2
     assert event["status"] == "pending"
-    # La posizione rappresentativa resta quella della prima segnalazione
-    assert event["location"]["coordinates"] == [LON, LAT]
+    # La posizione rappresentativa è la media delle due segnalazioni
+    second_lat, _ = offset(LAT, LON, north_m=10)
+    assert event["location"]["coordinates"] == pytest.approx([LON, (LAT + second_lat) / 2])
 
 
 def test_same_user_counts_once_and_three_users_confirm(db):
@@ -200,10 +236,111 @@ def test_event_failure_leaves_nothing(db):
 
 def test_counter_update_failure_removes_report(db):
     first = submit(LAT, LON, user="alice")
-    db.fail.add(("patch", "events"))
+    db.fail.add(("replace", "events"))
     with pytest.raises(RuntimeError):
         submit(*offset(LAT, LON, east_m=5), user="bob")
     assert [r["id"] for r in db.reports()] == [first.id]
     assert list(db.data["participants"]) == [(first.eventId, "alice")]
     [event] = db.events()
     assert event["reportCount"] == 1 and event["uniqueReporterCount"] == 1
+
+
+def test_mean_uses_original_coordinates_not_mean_of_means(db):
+    points = [
+        (LAT, LON),
+        offset(LAT, LON, north_m=12),
+        offset(LAT, LON, east_m=12),
+    ]
+    for i, p in enumerate(points):
+        submit(*p, user=f"u{i}", severity=["low", "high", "medium"][i])
+    [event] = db.events()
+    exact = [sum(p[1] for p in points) / 3, sum(p[0] for p in points) / 3]
+    assert event["location"]["coordinates"] == pytest.approx(exact, abs=1e-12)
+    assert event["latitudeSum"] == pytest.approx(sum(p[0] for p in points))
+    assert event["longitudeSum"] == pytest.approx(sum(p[1] for p in points))
+    # La media "a cascata" ((A+B)/2 + C)/2 darebbe un risultato diverso
+    cascade_lat = ((points[0][0] + points[1][0]) / 2 + points[2][0]) / 2
+    assert cascade_lat != pytest.approx(exact[1], abs=1e-9)
+    # Regola severity: la più alta ricevuta resta
+    assert event["severity"] == "high"
+    assert event["lastReportedAt"] >= event["firstReportedAt"]
+    assert event["updatedAt"] >= event["createdAt"]
+
+
+def test_concurrent_updates_do_not_overwrite_each_other(db):
+    submit(LAT, LON, user="alice")
+
+    async def both():
+        data = [
+            ReportCreate(
+                eventType="accident",
+                severity="high",
+                location=GeoJSONPoint(coordinates=(lon, lat)),
+            )
+            for lat, lon in (offset(LAT, LON, north_m=5), offset(LAT, LON, east_m=5))
+        ]
+        return await asyncio.gather(
+            assoc.submit_report(data[0], "bob"), assoc.submit_report(data[1], "carol")
+        )
+
+    r1, r2 = asyncio.run(both())
+    [event] = db.events()
+    assert r1.eventId == r2.eventId == event["id"]
+    # Le due richieste hanno letto lo stesso ETag: una ha ricevuto 412 e ha riprovato
+    assert db.etag_conflicts >= 1
+    assert event["reportCount"] == 3 and event["uniqueReporterCount"] == 3
+    assert event["status"] == "confirmed"
+    assert event["latitudeSum"] == pytest.approx(sum(r["location"]["coordinates"][1] for r in db.reports()))
+
+
+def test_too_many_etag_conflicts_roll_back_the_report(db, monkeypatch):
+    first = submit(LAT, LON, user="alice")
+    async def always_conflict(item, etag, **kwargs):
+        db.etag_conflicts += 1
+        raise CosmosAccessConditionFailedError(message="Precondition failed")
+
+    monkeypatch.setattr(events_service, "replace_item", always_conflict)
+    with pytest.raises(events_service.EventUpdateConflictError):
+        submit(*offset(LAT, LON, east_m=5), user="bob")
+    assert db.etag_conflicts == events_service.EVENT_UPDATE_MAX_ATTEMPTS
+    assert [r["id"] for r in db.reports()] == [first.id]
+
+
+def test_recalculate_event_rebuilds_from_valid_reports(db, monkeypatch):
+    a = submit(LAT, LON, user="alice", severity="low")
+    submit(*offset(LAT, LON, north_m=10), user="bob", severity="high")
+    c = submit(*offset(LAT, LON, east_m=10), user="bob", severity="medium")
+    [event] = db.events()
+    assert event["reportCount"] == 3 and event["uniqueReporterCount"] == 2
+
+    # Il Report "high" scade (TTL): somme e contatori salvati sono ora incoerenti
+    del db.data["reports"][next(k for k, v in db.data["reports"].items() if v["severity"] == "high")]
+
+    async def fake_query_items(query, parameters=None, container_name="reports", **kw):
+        event_id = parameters[0]["value"]
+        return [dict(d) for d in db.data[container_name].values() if d.get("eventId") == event_id]
+
+    monkeypatch.setattr(events_service, "query_items", fake_query_items)
+    rebuilt = asyncio.run(events_service.recalculate_event(event["id"], event["geoCell"]))
+
+    c_lon, c_lat = c.location.coordinates
+    assert rebuilt.reportCount == 2 and rebuilt.uniqueReporterCount == 2
+    assert rebuilt.location.coordinates == pytest.approx(((LON + c_lon) / 2, (LAT + c_lat) / 2))
+    assert rebuilt.severity == "medium"
+    assert rebuilt.status == "pending"
+    [saved] = db.events()
+    assert saved["reportCount"] == 2 and saved["location"]["coordinates"] == pytest.approx(list(rebuilt.location.coordinates))
+    assert rebuilt.firstReportedAt == a.createdAt and rebuilt.lastReportedAt == c.createdAt
+
+
+def test_recalculate_event_without_reports_changes_nothing(db, monkeypatch):
+    submit(LAT, LON)
+    [event] = db.events()
+    db.data["reports"].clear()
+
+    async def no_reports(*args, **kwargs):
+        return []
+
+    monkeypatch.setattr(events_service, "query_items", no_reports)
+    assert asyncio.run(events_service.recalculate_event(event["id"], event["geoCell"])) is None
+    assert db.events() == [event]

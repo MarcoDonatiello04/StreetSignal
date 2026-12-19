@@ -8,7 +8,8 @@ EVENT = {
     "geoCell": "sr60ks",
     "eventType": "accident",
     "severity": "high",
-    "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    "latitudeSum": 40.8518,
+    "longitudeSum": 14.2681,
     "reportCount": 1,
     "uniqueReporterCount": 1,
     "firstReportedAt": "2026-12-13T10:00:00Z",
@@ -22,9 +23,9 @@ EVENT = {
 def test_event_starts_pending_and_confirms_at_threshold():
     assert CONFIRMATION_THRESHOLD == 3
     assert Event.model_validate(EVENT).status == "pending"
-    two = Event.model_validate({**EVENT, "reportCount": 5, "uniqueReporterCount": 2})
+    two = Event.model_validate({**EVENT, "reportCount": 5, "uniqueReporterCount": 2, "latitudeSum": 5 * 40.8518, "longitudeSum": 5 * 14.2681})
     assert two.status == "pending"
-    three = Event.model_validate({**EVENT, "reportCount": 3, "uniqueReporterCount": 3})
+    three = Event.model_validate({**EVENT, "reportCount": 3, "uniqueReporterCount": 3, "latitudeSum": 3 * 40.8518, "longitudeSum": 3 * 14.2681})
     assert three.status == "confirmed"
     # Lo stato viene salvato su Cosmos e uno "status" incoerente letto dal DB non vince
     assert three.model_dump(mode="json")["status"] == "confirmed"
@@ -32,8 +33,12 @@ def test_event_starts_pending_and_confirms_at_threshold():
 
 
 def test_event_keeps_geojson_order_and_rejects_bad_counters():
-    event = Event.model_validate({**EVENT, "_rid": "abc"})
+    event = Event.model_validate({**EVENT, "_rid": "abc", "location": {"type": "Point", "coordinates": [0, 0]}})
+    # La posizione salvata è ignorata: si ricalcola dalle somme, in ordine [lon, lat]
     assert event.location.coordinates == (14.2681, 40.8518)
+    assert event.model_dump(mode="json")["location"] == {"type": "Point", "coordinates": [14.2681, 40.8518]}
+    two = Event.model_validate({**EVENT, "reportCount": 2, "latitudeSum": 81.0, "longitudeSum": 28.0})
+    assert two.location.coordinates == (14.0, 40.5)
     with pytest.raises(ValidationError):
         Event.model_validate({**EVENT, "reportCount": 1, "uniqueReporterCount": 2})
     with pytest.raises(ValidationError):
@@ -41,7 +46,7 @@ def test_event_keeps_geojson_order_and_rejects_bad_counters():
     with pytest.raises(ValidationError):
         Event.model_validate({**EVENT, "lastReportedAt": "2026-12-13T09:00:00Z"})
     with pytest.raises(ValidationError):
-        Event.model_validate({**EVENT, "location": {"type": "Point", "coordinates": [14.2, 95.0]}})
+        Event.model_validate({**EVENT, "latitudeSum": 95.0})
 
 
 def test_participant_id_is_user_id_within_event():
@@ -58,3 +63,11 @@ def test_participant_id_is_user_id_within_event():
     for bad in ("", "a/b", "a?b", "a#b", "a\\b"):
         with pytest.raises(ValidationError):
             EventParticipant(**{**dumped, "userId": bad})
+
+
+def test_severity_rule_keeps_the_highest():
+    from app.schemas.event import combine_severity
+
+    assert combine_severity("low", "high") == "high"
+    assert combine_severity("high", "low") == "high"
+    assert combine_severity("medium", "medium") == "medium"
