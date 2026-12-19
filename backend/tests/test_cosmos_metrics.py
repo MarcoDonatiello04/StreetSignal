@@ -133,7 +133,7 @@ class _FakeContainer:
 
 def test_crud_and_query_metrics_logging(monkeypatch, caplog):
     fake_container = _FakeContainer()
-    monkeypatch.setattr(cosmos_operations, "get_container", lambda: fake_container)
+    monkeypatch.setattr(cosmos_operations, "get_container", lambda name="reports": fake_container)
 
     async def _run():
         await cosmos_operations.create_item({"id": "1", "geoCell": "sr2yk6"})

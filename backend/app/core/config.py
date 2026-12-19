@@ -1,0 +1,14 @@
+"""Parametri applicativi centralizzati, sovrascrivibili tramite variabili d'ambiente."""
+import os
+
+# Precisione Geohash delle partition key /geoCell (Reports ed Events).
+# A 6 caratteri una cella misura circa 1,2 km x 0,6 km all'equatore (~0,9 x 0,6 km a Napoli):
+# la cella con le 8 adiacenti copre ampiamente la distanza di aggregazione e
+# /reports/nearby resta gestibile fino a 5 km con un numero contenuto di query.
+GEOCELL_PRECISION = 6
+
+# Distanza massima (metri) tra una segnalazione e un Event per considerarlo candidato.
+EVENT_AGGREGATION_DISTANCE_M = float(os.getenv("EVENT_AGGREGATION_DISTANCE_M", "30"))
+
+if EVENT_AGGREGATION_DISTANCE_M <= 0:
+    raise ValueError("EVENT_AGGREGATION_DISTANCE_M deve essere maggiore di zero")

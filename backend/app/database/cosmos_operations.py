@@ -14,9 +14,9 @@ from app.database.cosmos_metrics import (
 logger = logging.getLogger(__name__)
 
 
-async def create_item(item: dict):
+async def create_item(item: dict, container_name: str = "reports"):
     """Inserisce un nuovo documento nel container Cosmos DB e registra le RU consumate."""
-    container = get_container()
+    container = get_container(container_name)
     hook = CosmosMetricsHook("CREATE")
 
     try:
@@ -31,9 +31,9 @@ async def create_item(item: dict):
         raise
 
 
-async def get_item(item_id: str, partition_key: str):
+async def get_item(item_id: str, partition_key: str, container_name: str = "reports"):
     """Recupera un documento tramite ID e partition key e registra le RU consumate."""
-    container = get_container()
+    container = get_container(container_name)
     hook = CosmosMetricsHook("READ")
 
     try:
@@ -58,12 +58,13 @@ async def query_items(
     populate_index_metrics: bool | None = None,
     _metrics_collector: list[CosmosMetricsHook] | None = None,
     _geo_cell: str | None = None,
+    container_name: str = "reports",
 ):
     """
     Esegue una query SQL, eventualmente limitandola a una partizione,
     e registra RU, Query Metrics e Index Metrics (se abilitate).
     """
-    container = get_container()
+    container = get_container(container_name)
     hook = CosmosMetricsHook("QUERY")
 
     use_query_metrics = (
@@ -110,6 +111,9 @@ async def query_items(
 async def get_items_by_geocells(
     geocells: list[str],
     *,
+    query: str = "SELECT * FROM c",
+    parameters: list[dict] | None = None,
+    container_name: str = "reports",
     populate_query_metrics: bool | None = None,
     populate_index_metrics: bool | None = None,
 ):
@@ -127,12 +131,14 @@ async def get_items_by_geocells(
     for geo_cell in unique_geocells:
         collector: list[CosmosMetricsHook] = []
         results = await query_items(
-            query="SELECT * FROM c",
+            query=query,
+            parameters=parameters,
             partition_key=geo_cell,
             populate_query_metrics=populate_query_metrics,
             populate_index_metrics=populate_index_metrics,
             _metrics_collector=collector,
             _geo_cell=geo_cell,
+            container_name=container_name,
         )
         items.extend(results)
         if collector:
@@ -156,9 +162,9 @@ async def get_items_by_geocells(
     return items
 
 
-async def delete_item(item_id: str, partition_key: str):
+async def delete_item(item_id: str, partition_key: str, container_name: str = "reports"):
     """Elimina un documento tramite ID e partition key e registra le RU consumate."""
-    container = get_container()
+    container = get_container(container_name)
     hook = CosmosMetricsHook("DELETE")
 
     try:

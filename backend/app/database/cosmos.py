@@ -15,6 +15,15 @@ COSMOS_ENDPOINT = os.environ["COSMOS_ENDPOINT"]
 COSMOS_KEY = os.environ["COSMOS_KEY"]
 COSMOS_DATABASE = os.environ["COSMOS_DATABASE"]
 COSMOS_CONTAINER = os.environ["COSMOS_CONTAINER"]
+COSMOS_EVENTS_CONTAINER = os.getenv("COSMOS_EVENTS_CONTAINER", "Events")
+COSMOS_PARTICIPANTS_CONTAINER = os.getenv("COSMOS_PARTICIPANTS_CONTAINER", "EventParticipants")
+
+# Nome logico usato dal codice -> nome reale del container su Cosmos DB
+CONTAINER_NAMES = {
+    "reports": COSMOS_CONTAINER,
+    "events": COSMOS_EVENTS_CONTAINER,
+    "participants": COSMOS_PARTICIPANTS_CONTAINER,
+}
 
 
 def _env_flag(name: str, default: bool) -> bool:
@@ -31,12 +40,13 @@ POPULATE_INDEX_METRICS = _env_flag("COSMOS_POPULATE_INDEX_METRICS", False)
 
 # Riferimenti condivisi all'interno dell'applicazione
 client: CosmosClient | None = None
+database = None
 container = None
 
 
 async def connect_to_cosmos():
     """Inizializza il client e verifica la connessione a Cosmos DB."""
-    global client, container
+    global client, database, container
 
     client = CosmosClient(
         url=COSMOS_ENDPOINT,
@@ -60,6 +70,7 @@ async def connect_to_cosmos():
     except Exception:
         await client.close()
         client = None
+        database = None
         container = None
         logger.exception("Errore durante la connessione a Cosmos DB")
         raise
@@ -67,19 +78,23 @@ async def connect_to_cosmos():
 
 async def close_cosmos():
     """Chiude il client quando l'applicazione termina."""
-    global client, container
+    global client, database, container
 
     if client is not None:
         await client.close()
         client = None
+        database = None
         container = None
 
     logger.info("Connessione a Cosmos DB chiusa.")
 
 
-def get_container():
-    """Restituisce il container da utilizzare negli endpoint."""
-    if container is None:
+def get_container(name: str = "reports"):
+    """Restituisce il container indicato dal nome logico (default: reports)."""
+    if container is None or database is None:
         raise RuntimeError("Cosmos DB non è stato inizializzato.")
 
-    return container
+    if name == "reports":
+        return container
+    # Nessuna chiamata di rete: un container mancante emerge alla prima operazione
+    return database.get_container_client(CONTAINER_NAMES[name])

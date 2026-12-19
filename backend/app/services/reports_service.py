@@ -2,15 +2,16 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-import geohash2
-
 from app.database.cosmos_operations import get_items_by_geocells, query_items
 from app.schemas.report import Report, ReportCreate
-from app.utils.geohash_utils import get_covering_geohashes, haversine_distance_m
+from app.core.config import GEOCELL_PRECISION as DEFAULT_GEOCELL_PRECISION
+from app.utils.geohash_utils import (
+    encode_geohash,
+    get_covering_geohashes,
+    haversine_distance_m,
+)
 
 logger = logging.getLogger(__name__)
-
-DEFAULT_GEOCELL_PRECISION = 6
 
 TTL_BY_EVENT = {
     "free_flow": 900,
@@ -29,7 +30,7 @@ def compute_geo_cell(
     latitude: float,
     precision: int = DEFAULT_GEOCELL_PRECISION) -> str:
     """Calcola la geoCell (geohash) da coordinate GeoJSON [longitudine, latitudine]."""
-    return geohash2.encode(latitude, longitude, precision=precision)
+    return encode_geohash(latitude, longitude, precision)
 
 
 # Campi dei Report salvati prima dell'introduzione degli Event, non più presenti nel modello
