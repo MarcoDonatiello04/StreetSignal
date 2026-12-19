@@ -1,3 +1,4 @@
+import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -7,6 +8,7 @@ from app.database.cosmos_operations import get_items_by_geocells, query_items
 from app.schemas.report import Report, ReportCreate
 from app.utils.geohash_utils import get_covering_geohashes, haversine_distance_m
 
+logger = logging.getLogger(__name__)
 
 DEFAULT_GEOCELL_PRECISION = 6
 
@@ -30,34 +32,52 @@ def compute_geo_cell(
     return geohash2.encode(latitude, longitude, precision=precision)
 
 
-def create_report(data: ReportCreate) -> Report:
+# Campi dei Report salvati prima dell'introduzione degli Event, non più presenti nel modello
+_LEGACY_REPORT_FIELDS = ("status", "isVerified")
+
+
+def create_report(data: ReportCreate, user_id: str, event_id: str) -> Report:
     """Crea un nuovo oggetto Report completo di ID, geoCell, timestamp UTC e TTL."""
     longitude, latitude = data.location.coordinates
     return Report(
         **data.model_dump(),
         id=str(uuid4()),
-        UserId="TODO",
+        userId=user_id,
+        eventId=event_id,
         geoCell=compute_geo_cell(longitude, latitude),
         createdAt=datetime.now(timezone.utc),
         ttl=TTL_BY_EVENT[data.eventType],
-        status="active",
-        isVerified=False
     )
 
 
 def _normalize_cosmos_item(item: dict) -> dict:
-    """Rimuove i campi di sistema di Cosmos DB (prefisso '_') e normalizza il campo road."""
-    cleaned = {k: v for k, v in item.items() if not k.startswith("_")}
+    """Rimuove i campi di sistema di Cosmos DB (prefisso '_'), i campi legacy e normalizza road."""
+    cleaned = {
+        k: v
+        for k, v in item.items()
+        if not k.startswith("_") and k not in _LEGACY_REPORT_FIELDS
+    }
+    if "UserId" in cleaned:
+        cleaned.setdefault("userId", cleaned.pop("UserId"))
     road = cleaned.get("road")
     if isinstance(road, dict):
         cleaned["road"] = {"name": road.get("name")}
     return cleaned
 
 
+def _to_report(item: dict) -> Report | None:
+    """Valida un documento come Report; i Report legacy senza eventId vengono scartati."""
+    cleaned = _normalize_cosmos_item(item)
+    if not cleaned.get("eventId"):
+        logger.warning("Report %s senza eventId ignorato (documento legacy)", cleaned.get("id"))
+        return None
+    return Report.model_validate(cleaned)
+
+
 async def get_reports() -> list[Report]:
     """Recupera tutte le segnalazioni presenti su Cosmos DB e le valida come Report."""
     items = await query_items("SELECT * FROM c")
-    return [Report.model_validate(_normalize_cosmos_item(item)) for item in items]
+    return [r for r in map(_to_report, items) if r is not None]
 
 
 async def get_report_by_id(report_id: str) -> Report | None:
@@ -68,7 +88,7 @@ async def get_report_by_id(report_id: str) -> Report | None:
     )
     if not items:
         return None
-    return Report.model_validate(_normalize_cosmos_item(items[0]))
+    return _to_report(items[0])
 
 
 async def get_nearby_reports(
@@ -89,7 +109,9 @@ async def get_nearby_reports(
 
     nearby: list[tuple[float, Report]] = []
     for item in items:
-        report = Report.model_validate(_normalize_cosmos_item(item))
+        report = _to_report(item)
+        if report is None:
+            continue
         rep_lon, rep_lat = report.location.coordinates
         # Calcola la distanza effettiva (Haversine) tra utente e segnalazione
         distance = haversine_distance_m(latitude, longitude, rep_lat, rep_lon)

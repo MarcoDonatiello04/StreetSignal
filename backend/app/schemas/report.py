@@ -41,25 +41,30 @@ class GeoJSONPoint(BaseModel):
         return value
 
 
+EventType = Literal[
+    "free_flow",
+    "slow_traffic",
+    "traffic_jam",
+    "accident",
+    "roadworks",
+    "road_closed",
+    "vehicle_stopped",
+    "weather",
+]
+
+Severity = Literal[
+    "low",
+    "medium",
+    "high",
+]
+
+
 class ReportCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    eventType: Literal[
-        "free_flow",
-        "slow_traffic",
-        "traffic_jam",
-        "accident",
-        "roadworks",
-        "road_closed",
-        "vehicle_stopped",
-        "weather",
-    ]
+    eventType: EventType
 
-    severity: Literal[
-        "low",
-        "medium",
-        "high",
-    ]
+    severity: Severity
 
     direction: Literal[
         "northbound",
@@ -81,16 +86,12 @@ class ReportCreate(BaseModel):
 
 
 class Report(ReportCreate):
+    """Segnalazione individuale: `location` conserva le coordinate originali dell'utente."""
+
     id: str
-    UserId: str
+    userId: str = Field(min_length=1)
+    eventId: str = Field(min_length=1)
     geoCell: str
     createdAt: datetime
-
-    status: Literal[
-        "active",
-        "closed",
-    ] = "active"
-
-    isVerified: bool = False
 
     ttl: int = Field(gt=0)

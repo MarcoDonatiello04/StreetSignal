@@ -48,11 +48,6 @@
     weather: "Meteo avverso",
   };
 
-  const STATUS_LABELS = {
-    active: "Attiva",
-    closed: "Chiusa",
-  };
-
   let mapInstance = null;
   let reportsDataSource = null;
   let reportsBubbleLayer = null;
@@ -174,7 +169,6 @@
     const roadName = report.road && report.road.name ? report.road.name : null;
     const description = report.description ? report.description : null;
     const createdAt = report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : null;
-    const statusLabel = report.status ? STATUS_LABELS[report.status] || report.status : null;
     const photoUrl = sanitizePhotoUrl(report.photoUrl);
 
     const parts = [
@@ -196,10 +190,6 @@
     const metaRows = [];
     if (createdAt) {
       metaRows.push(`<span><strong>Data:</strong> ${escapeHtml(createdAt)}</span>`);
-    }
-    if (statusLabel) {
-      const verifiedSuffix = report.isVerified ? " · Verificata" : "";
-      metaRows.push(`<span><strong>Stato:</strong> ${escapeHtml(statusLabel + verifiedSuffix)}</span>`);
     }
 
     if (metaRows.length > 0) {
@@ -252,7 +242,7 @@
     return reports
       .map((r) => {
         const coords = Array.isArray(r?.location?.coordinates) ? r.location.coordinates.join(",") : "";
-        return `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.createdAt || ""}|${coords}`;
+        return `${r?.id || ""}|${r?.severity || ""}|${r?.eventId || ""}|${r?.createdAt || ""}|${coords}`;
       })
       .sort()
       .join(";");

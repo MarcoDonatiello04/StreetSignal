@@ -122,7 +122,7 @@ function showBackendResponse(data) {
     ["GeoCell", report.geoCell || "-"],
     ["Strada", formatRoad(report.road)],
     ["Descrizione", report.description || "Nessuna"],
-    ["Stato", report.status],
+    ["Evento", report.eventId],
     ["TTL", report.ttl != null ? `${report.ttl}s` : "-"],
     ["Creata il", report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : "-"],
   ];
@@ -168,7 +168,7 @@ function computeListSignature(reports) {
     return `${activeSeverityFilter}:empty`;
   }
   const itemsKey = reports
-    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.createdAt || ""}`)
+    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.eventId || ""}|${r?.createdAt || ""}`)
     .sort()
     .join(";");
   return `${activeSeverityFilter}:${itemsKey}`;

@@ -1,3 +1,5 @@
+from uuid import uuid4
+
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.database.cosmos_operations import create_item
@@ -18,7 +20,9 @@ router = APIRouter(
 @router.post("", response_model=Report, status_code=status.HTTP_201_CREATED)
 async def add_report(data: ReportCreate):
     """Crea una nuova segnalazione e la salva su Cosmos DB."""
-    report = create_report(data)
+    # shortcut: utente fisso e un nuovo Event per ogni Report finché non esistono
+    # autenticazione e associazione geografica Report -> Event
+    report = create_report(data, user_id="anonymous", event_id=str(uuid4()))
 
     try:
         await create_item(report.model_dump(mode="json"))
