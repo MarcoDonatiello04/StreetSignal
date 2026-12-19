@@ -1,0 +1,166 @@
+import asyncio
+import math
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from app.routes import events as events_router
+from app.schemas.event import Event
+from app.schemas.report import Report
+from app.services import events_service
+
+LAT, LON = 40.8518, 14.2681
+M_PER_DEG = 111_195.0
+
+PUBLIC_FIELDS = {
+    "id", "eventType", "severity", "location", "reportCount", "uniqueReporterCount",
+    "status", "lastReportedAt", "firstReportedAt", "createdAt", "updatedAt", "geoCell",
+}
+
+
+def offset(north_m=0.0, east_m=0.0):
+    return LAT + north_m / M_PER_DEG, LON + east_m / (M_PER_DEG * math.cos(math.radians(LAT)))
+
+
+def make_event(event_id="e1", lat=LAT, lon=LON, users=("u1",), reports=None, event_type="accident"):
+    reports = reports or len(users)
+    return Event.model_validate({
+        "id": event_id,
+        "geoCell": events_service.get_search_geohashes(lat, lon, 1, 6)[0],
+        "eventType": event_type,
+        "severity": "high",
+        "latitudeSum": lat * reports,
+        "longitudeSum": lon * reports,
+        "reportCount": reports,
+        "countedUserIds": list(users),
+        "firstReportedAt": "2026-12-13T10:00:00Z",
+        "lastReportedAt": "2026-12-13T10:05:00Z",
+        "createdAt": "2026-12-13T10:00:00Z",
+        "updatedAt": "2026-12-13T10:05:00Z",
+        "ttl": 7200,
+    })
+
+
+@pytest.fixture
+def client():
+    app = FastAPI()
+    app.include_router(events_router.router)
+    return TestClient(app)
+
+
+def test_list_events_response_format_hides_internal_fields(client, monkeypatch):
+    captured = {}
+
+    async def fake_get_events(event_type=None, status=None):
+        captured.update(event_type=event_type, status=status)
+        return [make_event(users=("a", "b", "c"), reports=4)]
+
+    monkeypatch.setattr(events_router, "get_events", fake_get_events)
+    res = client.get("/events?eventType=accident&status=confirmed")
+    assert res.status_code == 200
+    [body] = res.json()
+    assert set(body) == PUBLIC_FIELDS
+    assert body["location"] == {"type": "Point", "coordinates": [LON, LAT]}
+    assert body["reportCount"] == 4 and body["uniqueReporterCount"] == 3
+    assert body["status"] == "confirmed"
+    assert body["lastReportedAt"].startswith("2026-12-13T10:05:00")
+    assert captured == {"event_type": "accident", "status": "confirmed"}
+
+
+def test_list_events_rejects_invalid_filters(client):
+    assert client.get("/events?status=active").status_code == 422
+    assert client.get("/events?eventType=meteor").status_code == 422
+
+
+def test_nearby_events_validation_and_params(client, monkeypatch):
+    captured = {}
+
+    async def fake_nearby(**kwargs):
+        captured.update(kwargs)
+        return [make_event()]
+
+    monkeypatch.setattr(events_router, "get_nearby_events", fake_nearby)
+    assert client.get("/events/nearby").status_code == 422
+    assert client.get(f"/events/nearby?latitude={LAT}&longitude={LON}&radius=5001").status_code == 422
+    res = client.get(f"/events/nearby?latitude={LAT}&longitude={LON}&status=pending")
+    assert res.status_code == 200 and len(res.json()) == 1
+    assert captured == {
+        "latitude": LAT, "longitude": LON, "radius": 1000.0, "event_type": None, "status": "pending",
+    }
+
+
+def test_event_detail_found_and_404(client, monkeypatch):
+    async def fake_get(event_id, geo_cell=None):
+        return make_event(event_id) if event_id == "e1" else None
+
+    monkeypatch.setattr(events_router, "get_event_by_id", fake_get)
+    res = client.get("/events/e1")
+    assert res.status_code == 200 and set(res.json()) == PUBLIC_FIELDS
+    assert client.get("/events/missing").status_code == 404
+
+
+def test_event_reports_endpoint(client, monkeypatch):
+    report = Report.model_validate({
+        "id": "r1", "userId": "u1", "eventId": "e1", "geoCell": "sr60ks",
+        "createdAt": "2026-12-13T10:00:00Z", "ttl": 7200,
+        "eventType": "accident", "severity": "high",
+        "location": {"type": "Point", "coordinates": [LON, LAT]},
+    })
+
+    async def fake_get(event_id, geo_cell=None):
+        return make_event(event_id) if event_id == "e1" else None
+
+    async def fake_reports(event_id):
+        return [report]
+
+    monkeypatch.setattr(events_router, "get_event_by_id", fake_get)
+    monkeypatch.setattr(events_router, "get_event_reports", fake_reports)
+    res = client.get("/events/e1/reports")
+    assert res.status_code == 200
+    assert [r["id"] for r in res.json()] == ["r1"]
+    assert res.json()[0]["location"]["coordinates"] == [LON, LAT]
+    assert client.get("/events/missing/reports").status_code == 404
+
+
+def test_backend_error_returns_500(client, monkeypatch):
+    async def boom(**kwargs):
+        raise RuntimeError("cosmos down")
+
+    monkeypatch.setattr(events_router, "get_events", boom)
+    assert client.get("/events").status_code == 500
+
+
+def test_get_nearby_events_one_per_event_filtered_and_sorted(monkeypatch):
+    near = make_event("near", *offset(north_m=100))
+    nearer = make_event("nearer", *offset(east_m=-20))
+    far = make_event("far", *offset(north_m=1500))
+    captured = {}
+
+    async def fake_get_items_by_geocells(geocells, *, query, parameters, container_name):
+        captured.update(query=query, parameters=parameters, container=container_name)
+        return [e.model_dump(mode="json") for e in (near, far, nearer)]
+
+    monkeypatch.setattr(events_service, "get_items_by_geocells", fake_get_items_by_geocells)
+    events = asyncio.run(events_service.get_nearby_events(LAT, LON, 1000, "accident", "pending"))
+    assert [e.id for e in events] == ["nearer", "near"]
+    assert captured["container"] == "events"
+    assert captured["query"] == "SELECT * FROM c WHERE c.eventType = @eventType AND c.status = @status"
+    assert captured["parameters"] == [
+        {"name": "@eventType", "value": "accident"},
+        {"name": "@status", "value": "pending"},
+    ]
+
+
+def test_get_events_without_filters_and_detail_lookup(monkeypatch):
+    calls = []
+
+    async def fake_query_items(query, parameters=None, container_name="reports", **kw):
+        calls.append((query, parameters, container_name))
+        return [make_event("e1").model_dump(mode="json")]
+
+    monkeypatch.setattr(events_service, "query_items", fake_query_items)
+    assert [e.id for e in asyncio.run(events_service.get_events())] == ["e1"]
+    assert calls[-1] == ("SELECT * FROM c", [], "events")
+    assert asyncio.run(events_service.get_event_by_id("e1")).id == "e1"
+    assert calls[-1][1] == [{"name": "@id", "value": "e1"}]

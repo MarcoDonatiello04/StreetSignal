@@ -99,3 +99,28 @@ class EventParticipant(BaseModel):
     @property
     def id(self) -> str:
         return self.userId
+
+
+class EventResponse(BaseModel):
+    """Event restituito dalle API: un Event = un marker sulla mappa.
+
+    Esclude i dati interni (countedUserIds, somme delle coordinate, ttl).
+    """
+
+    id: str
+    eventType: EventType
+    severity: Severity
+    # Posizione media dei Report, GeoJSON [longitudine, latitudine]
+    location: GeoJSONPoint
+    reportCount: int
+    uniqueReporterCount: int
+    status: Literal["pending", "confirmed"]
+    lastReportedAt: datetime
+    firstReportedAt: datetime
+    createdAt: datetime
+    updatedAt: datetime
+    geoCell: str
+
+    @classmethod
+    def from_event(cls, event: Event) -> "EventResponse":
+        return cls.model_validate(event.model_dump())

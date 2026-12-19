@@ -37,6 +37,11 @@
     low: { color: "#16a34a", label: "Bassa", badgeClass: "badge-low" },
   };
 
+  const EVENT_STATUS_LABELS = {
+    pending: "Da confermare",
+    confirmed: "Confermato",
+  };
+
   const EVENT_LABELS = {
     accident: "Incidente",
     traffic_jam: "Coda / Traffico bloccato",
@@ -168,7 +173,9 @@
     const eventTitle = EVENT_LABELS[report.eventType] || report.eventType || "Segnalazione";
     const roadName = report.road && report.road.name ? report.road.name : null;
     const description = report.description ? report.description : null;
-    const createdAt = report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : null;
+    // Un Event mostra la data dell'ultima segnalazione, un Report la propria
+    const lastDate = report.lastReportedAt || report.createdAt;
+    const createdAt = lastDate ? new Date(lastDate).toLocaleString("it-IT") : null;
     const photoUrl = sanitizePhotoUrl(report.photoUrl);
 
     const parts = [
@@ -190,6 +197,12 @@
     const metaRows = [];
     if (createdAt) {
       metaRows.push(`<span><strong>Data:</strong> ${escapeHtml(createdAt)}</span>`);
+    }
+    if (report.reportCount != null) {
+      metaRows.push(`<span><strong>Segnalazioni:</strong> ${escapeHtml(report.reportCount)} · <strong>Utenti:</strong> ${escapeHtml(report.uniqueReporterCount)}</span>`);
+    }
+    if (report.status) {
+      metaRows.push(`<span><strong>Stato:</strong> ${escapeHtml(EVENT_STATUS_LABELS[report.status] || report.status)}</span>`);
     }
 
     if (metaRows.length > 0) {

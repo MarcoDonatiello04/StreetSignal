@@ -66,6 +66,41 @@ async function fetchReports() {
 }
 
 /**
+ * Recupera gli Event aggregati (un marker ciascuno), con filtri opzionali.
+ * @param {{eventType?: string, status?: string}} [filters]
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchEvents(filters = {}) {
+  const params = new URLSearchParams();
+  if (filters.eventType) params.set("eventType", filters.eventType);
+  if (filters.status) params.set("status", filters.status);
+  const query = params.toString();
+  return requestJson(`/events${query ? `?${query}` : ""}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
+ * Recupera gli Event entro un raggio (in metri) dalle coordinate indicate.
+ * @param {number} latitude
+ * @param {number} longitude
+ * @param {number} [radius=1000]
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchNearbyEvents(latitude, longitude, radius = 1000) {
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    radius: String(radius),
+  });
+  return requestJson(`/events/nearby?${params.toString()}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
  * Recupera una singola segnalazione tramite ID.
  * @param {string} reportId
  * @returns {Promise<object>}

@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.routes import reports
+from app.routes import events, reports
 from app.database.cosmos import connect_to_cosmos, close_cosmos, get_container
 
 
@@ -79,4 +79,5 @@ async def health_db():
 
 
 app.include_router(reports.router)
+app.include_router(events.router)
 

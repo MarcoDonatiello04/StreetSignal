@@ -1,7 +1,11 @@
 import logging
 from datetime import datetime, timezone
+from typing import Literal
 
-from azure.cosmos.exceptions import CosmosAccessConditionFailedError
+from azure.cosmos.exceptions import (
+    CosmosAccessConditionFailedError,
+    CosmosResourceNotFoundError,
+)
 
 from app.core.config import (
     EVENT_AGGREGATION_DISTANCE_M,
@@ -16,6 +20,8 @@ from app.database.cosmos_operations import (
 )
 from app.schemas.event import Event, combine_severity
 from app.schemas.report import EventType, Report
+
+EventStatus = Literal["pending", "confirmed"]
 from app.services.reports_service import parse_report_item
 from app.utils.geohash_utils import get_search_geohashes, haversine_distance_m
 
@@ -193,3 +199,76 @@ async def recalculate_event(event_id: str, geo_cell: str) -> Event | None:
     if result is None:
         logger.warning("Event %s senza Report validi: nessun ricalcolo eseguito", event_id)
     return result
+
+
+def _event_filters(
+    event_type: EventType | None, status: EventStatus | None
+) -> tuple[str, list[dict]]:
+    """Clausola WHERE parametrizzata per i filtri opzionali su tipologia e stato."""
+    conditions, parameters = [], []
+    if event_type is not None:
+        conditions.append("c.eventType = @eventType")
+        parameters.append({"name": "@eventType", "value": event_type})
+    if status is not None:
+        conditions.append("c.status = @status")
+        parameters.append({"name": "@status", "value": status})
+    where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
+    return where, parameters
+
+
+async def get_events(
+    event_type: EventType | None = None, status: EventStatus | None = None
+) -> list[Event]:
+    """Tutti gli Event, filtrati per tipologia e stato (query cross-partition)."""
+    where, parameters = _event_filters(event_type, status)
+    items = await query_items(
+        f"SELECT * FROM c{where}", parameters=parameters, container_name="events"
+    )
+    return [Event.model_validate(item) for item in items]
+
+
+async def get_nearby_events(
+    latitude: float,
+    longitude: float,
+    radius: float,
+    event_type: EventType | None = None,
+    status: EventStatus | None = None,
+) -> list[Event]:
+    """Event la cui posizione media dista al più `radius` metri, dal più vicino."""
+    geocells = get_search_geohashes(latitude, longitude, radius, GEOCELL_PRECISION)
+    where, parameters = _event_filters(event_type, status)
+    items = await get_items_by_geocells(
+        geocells,
+        query=f"SELECT * FROM c{where}",
+        parameters=parameters,
+        container_name="events",
+    )
+    events = [Event.model_validate(item) for item in items]
+    return [event for event, _ in filter_events_by_distance(events, latitude, longitude, radius)]
+
+
+async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event | None:
+    """Dettaglio di un Event: lettura puntuale se si conosce la geoCell, altrimenti query per id."""
+    if geo_cell is not None:
+        try:
+            return Event.model_validate(await get_item(event_id, geo_cell, container_name="events"))
+        except CosmosResourceNotFoundError:
+            return None
+    items = await query_items(
+        "SELECT * FROM c WHERE c.id = @id",
+        parameters=[{"name": "@id", "value": event_id}],
+        container_name="events",
+    )
+    return Event.model_validate(items[0]) if items else None
+
+
+async def get_event_reports(event_id: str) -> list[Report]:
+    """Report validi di un Event, dal più recente (query cross-partition su eventId)."""
+    items = await query_items(
+        "SELECT * FROM c WHERE c.eventId = @eventId",
+        parameters=[{"name": "@eventId", "value": event_id}],
+        container_name="reports",
+    )
+    reports = [r for r in map(parse_report_item, items) if r is not None]
+    reports.sort(key=lambda r: r.createdAt, reverse=True)
+    return reports

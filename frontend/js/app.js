@@ -168,7 +168,7 @@ function computeListSignature(reports) {
     return `${activeSeverityFilter}:empty`;
   }
   const itemsKey = reports
-    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.eventId || ""}|${r?.createdAt || ""}`)
+    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.reportCount || ""}|${r?.lastReportedAt || ""}`)
     .sort()
     .join(";");
   return `${activeSeverityFilter}:${itemsKey}`;
@@ -225,8 +225,8 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
   const items = preserveOrder
     ? reports
     : [...reports].sort((a, b) => {
-        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const timeA = new Date(a.lastReportedAt || a.createdAt || 0).getTime();
+        const timeB = new Date(b.lastReportedAt || b.createdAt || 0).getTime();
         return timeB - timeA;
       });
 
@@ -269,10 +269,12 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
     const meta = document.createElement("p");
     meta.className = "report-meta";
     const coords = formatCoordinates(report.location);
-    const created = report.createdAt
-      ? new Date(report.createdAt).toLocaleString("it-IT")
-      : "-";
-    meta.textContent = `${coords} · geoCell: ${report.geoCell || "-"} · ${created}`;
+    const lastDate = report.lastReportedAt || report.createdAt;
+    const created = lastDate ? new Date(lastDate).toLocaleString("it-IT") : "-";
+    const eventInfo = report.reportCount != null
+      ? ` · ${report.reportCount} segnalazioni · ${report.uniqueReporterCount} utenti · ${report.status === "confirmed" ? "confermato" : "da confermare"}`
+      : "";
+    meta.textContent = `${coords}${eventInfo} · ${created}`;
     item.appendChild(meta);
 
     item.addEventListener("click", () => selectReportOnMap(report, item));
@@ -300,7 +302,8 @@ async function loadReports({ silent = false } = {}) {
   }
 
   try {
-    const reports = await fetchReports();
+    // La mappa mostra gli Event aggregati: un marker per Event, non per Report
+    const reports = await fetchEvents();
     lastFetchTimestamp = Date.now();
     allReports = Array.isArray(reports) ? reports : [];
     clearBoxStatus(reportsStatusBox);
@@ -649,28 +652,12 @@ form.addEventListener("submit", async (event) => {
     showBackendResponse(data);
     form.reset();
 
-    const createdReport = data.report || data;
-    if (createdReport && createdReport.id) {
-      allReports = [
-        createdReport,
-        ...allReports.filter((item) => item.id !== createdReport.id),
-      ];
-      lastRenderedSignature = null;
-      if (reportsCountBadge) {
-        reportsCountBadge.textContent = String(allReports.length);
-      }
-      renderReportList(
-        reportsList,
-        getFilteredReports(),
-        "Nessuna segnalazione presente."
-      );
-
-      if (window.StreetSignalMap) {
-        if (activeSeverityFilter === "all" || createdReport.severity === activeSeverityFilter) {
-          window.StreetSignalMap.addReport(createdReport);
-        }
-        window.StreetSignalMap.focusReport(createdReport);
-      }
+    // La segnalazione può essere confluita in un Event esistente: ricarica gli Event
+    // e porta la mappa su quello a cui è stata associata.
+    await loadReports({ silent: true });
+    const targetEvent = allReports.find((item) => item.id === data.eventId);
+    if (targetEvent && window.StreetSignalMap) {
+      window.StreetSignalMap.focusReport(targetEvent);
     }
   } catch (error) {
     showStatus(`Errore durante l'invio: ${error.message}`, "error");
@@ -725,16 +712,16 @@ nearbyForm.addEventListener("submit", async (event) => {
   nearbySubmitBtn.textContent = "Ricerca...";
 
   try {
-    const reports = await fetchNearbyReports(latitude, longitude, radius);
+    const reports = await fetchNearbyEvents(latitude, longitude, radius);
     renderReportList(
       nearbyList,
       reports,
-      `Nessuna segnalazione trovata entro ${radius} m.`,
+      `Nessun evento trovato entro ${radius} m.`,
       true
     );
     showBoxStatus(
       nearbyStatusBox,
-      `Trovate ${reports.length} segnalazioni entro ${radius} m (ordinate dalla più vicina).`,
+      `Trovati ${reports.length} eventi entro ${radius} m (ordinati dal più vicino).`,
       "success"
     );
     if (window.StreetSignalMap) {
