@@ -1,11 +1,11 @@
 {
   "id": "report-001",
   "userId": "user-123",
+  "eventId": "event-001",
   "geoCell": "generated-geohash",
 
   "eventType": "accident",
   "severity": "high",
-  "status": "active",
   "direction": "northbound",
 
   "description": "Incidente sulla corsia destra",

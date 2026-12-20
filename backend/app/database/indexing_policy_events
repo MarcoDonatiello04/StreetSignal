@@ -1,0 +1,13 @@
+{
+  "indexingMode": "consistent",
+  "automatic": true,
+  "includedPaths": [
+    { "path": "/geoCell/?" },
+    { "path": "/eventType/?" },
+    { "path": "/status/?" },
+    { "path": "/lastReportedAt/?" }
+  ],
+  "excludedPaths": [
+    { "path": "/*" }
+  ]
+}

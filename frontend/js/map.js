@@ -37,6 +37,11 @@
     low: { color: "#16a34a", label: "Bassa", badgeClass: "badge-low" },
   };
 
+  const EVENT_STATUS_LABELS = {
+    pending: "Da confermare",
+    confirmed: "Confermato",
+  };
+
   const EVENT_LABELS = {
     accident: "Incidente",
     traffic_jam: "Coda / Traffico bloccato",
@@ -46,11 +51,6 @@
     road_closed: "Strada chiusa",
     vehicle_stopped: "Veicolo fermo",
     weather: "Meteo avverso",
-  };
-
-  const STATUS_LABELS = {
-    active: "Attiva",
-    closed: "Chiusa",
   };
 
   let mapInstance = null;
@@ -102,20 +102,39 @@
     });
   }
 
-  function getAzureMapsKey() {
-    const configKey = window.STREETSIGNAL_CONFIG?.azureMapsSubscriptionKey;
-    const legacyKey = window.AZURE_MAPS_SUBSCRIPTION_KEY;
-    const key =
-      typeof configKey === "string"
-        ? configKey.trim()
-        : typeof legacyKey === "string"
-          ? legacyKey.trim()
-          : "";
+  let mapsAuth = null; // { accessToken, expiresOn (secondi epoch), clientId }
+  let mapsAuthPromise = null;
 
-    if (!key || key === "YOUR_AZURE_MAPS_SUBSCRIPTION_KEY") {
-      return null;
+  async function fetchMapsAuth() {
+    const res = await fetch(`${window.API_BASE_URL || "/api"}/maps/token`, { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error(`Token Azure Maps non disponibile (HTTP ${res.status})`);
     }
-    return key;
+    return res.json();
+  }
+
+  // Token Entra ID emesso dal backend, riusato finché mancano più di 5 minuti alla scadenza.
+  function getMapsAuth() {
+    if (mapsAuth && mapsAuth.expiresOn * 1000 - Date.now() > 5 * 60 * 1000) {
+      return Promise.resolve(mapsAuth);
+    }
+    if (!mapsAuthPromise) {
+      mapsAuthPromise = fetchMapsAuth()
+        .then((auth) => {
+          mapsAuth = auth;
+          return auth;
+        })
+        .finally(() => {
+          mapsAuthPromise = null;
+        });
+    }
+    return mapsAuthPromise;
+  }
+
+  // Header per le chiamate REST dirette ad Azure Maps (ricerca, reverse geocoding).
+  async function getAuthHeaders() {
+    const auth = await getMapsAuth();
+    return { Authorization: `Bearer ${auth.accessToken}`, "x-ms-client-id": auth.clientId };
   }
 
   function showConfigBanner(message) {
@@ -173,8 +192,9 @@
     const eventTitle = EVENT_LABELS[report.eventType] || report.eventType || "Segnalazione";
     const roadName = report.road && report.road.name ? report.road.name : null;
     const description = report.description ? report.description : null;
-    const createdAt = report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : null;
-    const statusLabel = report.status ? STATUS_LABELS[report.status] || report.status : null;
+    // Un Event mostra la data dell'ultima segnalazione, un Report la propria
+    const lastDate = report.lastReportedAt || report.createdAt;
+    const createdAt = lastDate ? new Date(lastDate).toLocaleString("it-IT") : null;
     const photoUrl = sanitizePhotoUrl(report.photoUrl);
 
     const parts = [
@@ -197,9 +217,11 @@
     if (createdAt) {
       metaRows.push(`<span><strong>Data:</strong> ${escapeHtml(createdAt)}</span>`);
     }
-    if (statusLabel) {
-      const verifiedSuffix = report.isVerified ? " · Verificata" : "";
-      metaRows.push(`<span><strong>Stato:</strong> ${escapeHtml(statusLabel + verifiedSuffix)}</span>`);
+    if (report.reportCount != null) {
+      metaRows.push(`<span><strong>Segnalazioni:</strong> ${escapeHtml(report.reportCount)} · <strong>Utenti:</strong> ${escapeHtml(report.uniqueReporterCount)}</span>`);
+    }
+    if (report.status) {
+      metaRows.push(`<span><strong>Stato:</strong> ${escapeHtml(EVENT_STATUS_LABELS[report.status] || report.status)}</span>`);
     }
 
     if (metaRows.length > 0) {
@@ -252,7 +274,7 @@
     return reports
       .map((r) => {
         const coords = Array.isArray(r?.location?.coordinates) ? r.location.coordinates.join(",") : "";
-        return `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.createdAt || ""}|${coords}`;
+        return `${r?.id || ""}|${r?.severity || ""}|${r?.eventId || ""}|${r?.createdAt || ""}|${coords}`;
       })
       .sort()
       .join(";");
@@ -443,10 +465,12 @@
         return null;
       }
 
-      const subscriptionKey = getAzureMapsKey();
-      if (!subscriptionKey) {
+      let auth;
+      try {
+        auth = await getMapsAuth();
+      } catch {
         showConfigBanner(
-          `Inserisci la tua Azure Maps Subscription Key temporanea in <code>frontend/js/config.local.js</code> (copiando <code>frontend/js/config.example.js</code>) per visualizzare la mappa in locale.`
+          "Impossibile ottenere il token Azure Maps dal backend. Verifica che il backend sia avviato e che le variabili <code>MAPS_*</code> siano configurate."
         );
         return null;
       }
@@ -454,7 +478,8 @@
       hideConfigBanner();
 
       // Inizializzazione singola su centro di Napoli in modalità 3D predefinita (con fallback 2D se WebGL non è supportato).
-      const initial3D = isWebGLSupported();
+      // Sul telefono si parte in 2D: più leggibile e meno pesante per batteria e GPU
+      const initial3D = isWebGLSupported() && !window.matchMedia("(max-width: 860px)").matches;
       is3DEnabled = initial3D;
 
       mapInstance = new atlas.Map("azure-map", {
@@ -466,8 +491,14 @@
         showBuildingModels: false,
         language: "it-IT",
         authOptions: {
-          authType: "subscriptionKey",
-          subscriptionKey,
+          // Token Entra ID dal backend: l'SDK richiama getToken quando il token sta per scadere.
+          authType: "anonymous",
+          clientId: auth.clientId,
+          getToken: (resolve, reject) => {
+            getMapsAuth()
+              .then((current) => resolve(current.accessToken))
+              .catch(reject);
+          },
         },
       });
 
@@ -835,7 +866,7 @@
     setPitch,
     rotateBy,
     is3DActive: () => is3DEnabled,
-    getSubscriptionKey: getAzureMapsKey,
+    getAuthHeaders,
     resize,
   };
 })();

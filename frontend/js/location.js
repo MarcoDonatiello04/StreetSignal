@@ -1,10 +1,10 @@
 (() => {
-  function getAzureMapsKey() {
-    if (window.StreetSignalMap && typeof window.StreetSignalMap.getSubscriptionKey === "function") {
-      return window.StreetSignalMap.getSubscriptionKey();
+  async function getAzureMapsHeaders() {
+    try {
+      return (await window.StreetSignalMap?.getAuthHeaders?.()) || null;
+    } catch {
+      return null; // Backend o token non disponibili: si usa il fallback Nominatim.
     }
-    const key = window.STREETSIGNAL_CONFIG?.azureMapsSubscriptionKey;
-    return typeof key === "string" && key.trim() ? key.trim() : null;
   }
 
   function getBrowserPosition(options) {
@@ -117,14 +117,13 @@
     const trimmed = query.trim();
     if (trimmed.length < 2) return [];
 
-    const key = getAzureMapsKey();
+    const headers = await getAzureMapsHeaders();
     const center = window.StreetSignalMap?.getCenter?.();
 
-    if (key) {
+    if (headers) {
       try {
         const params = new URLSearchParams({
           "api-version": "1.0",
-          "subscription-key": key,
           language: "it-IT",
           countrySet: "IT",
           typeahead: "true",
@@ -135,7 +134,7 @@
           params.set("lat", String(center.latitude));
           params.set("lon", String(center.longitude));
         }
-        const res = await fetch(`https://atlas.microsoft.com/search/address/json?${params.toString()}`, { signal });
+        const res = await fetch(`https://atlas.microsoft.com/search/address/json?${params.toString()}`, { signal, headers });
         if (res.ok) {
           const data = await res.json();
           const results = Array.isArray(data.results) ? data.results : [];
@@ -191,16 +190,15 @@
   }
 
   async function reverseGeocodeRoad(latitude, longitude) {
-    const key = getAzureMapsKey();
-    if (key) {
+    const headers = await getAzureMapsHeaders();
+    if (headers) {
       try {
         const params = new URLSearchParams({
           "api-version": "1.0",
-          "subscription-key": key,
           language: "it-IT",
           query: `${latitude},${longitude}`,
         });
-        const res = await fetch(`https://atlas.microsoft.com/search/address/reverse/json?${params.toString()}`);
+        const res = await fetch(`https://atlas.microsoft.com/search/address/reverse/json?${params.toString()}`, { headers });
         if (res.ok) {
           const data = await res.json();
           const addr = data?.addresses?.[0]?.address;

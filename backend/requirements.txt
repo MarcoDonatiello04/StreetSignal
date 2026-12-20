@@ -5,3 +5,4 @@ aiohttp
 python-dotenv
 geohash2
 pygeohash
+azure-identity

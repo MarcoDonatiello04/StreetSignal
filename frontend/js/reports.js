@@ -28,6 +28,26 @@ async function requestJson(path, options = {}) {
 }
 
 /**
+ * Identificativo anonimo del dispositivo, inviato come X-User-Id finché non c'è autenticazione.
+ * Lo stesso browser è sempre lo stesso utente: più segnalazioni da qui contano come 1 utente.
+ * @returns {string}
+ */
+function getClientUserId() {
+  const key = "streetsignal.userId";
+  // ?user=<nome> nell'URL imposta l'utente di questo browser (utile per provare la conferma a 3 utenti)
+  const fromUrl = new URLSearchParams(window.location.search).get("user");
+  if (fromUrl) {
+    localStorage.setItem(key, fromUrl);
+  }
+  let id = localStorage.getItem(key);
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+  }
+  return id;
+}
+
+/**
  * Invia una nuova segnalazione al backend StreetSignal conforme a ReportCreate.
  * @param {object} payload
  * @returns {Promise<object>} La risposta di conferma dal backend.
@@ -35,7 +55,7 @@ async function requestJson(path, options = {}) {
 async function submitReport(payload) {
   return requestJson("/reports", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", "X-User-Id": getClientUserId() },
     body: JSON.stringify(payload),
   });
 }
@@ -46,6 +66,41 @@ async function submitReport(payload) {
  */
 async function fetchReports() {
   return requestJson("/reports", {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
+ * Recupera gli Event aggregati (un marker ciascuno), con filtri opzionali.
+ * @param {{eventType?: string, status?: string}} [filters]
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchEvents(filters = {}) {
+  const params = new URLSearchParams();
+  if (filters.eventType) params.set("eventType", filters.eventType);
+  if (filters.status) params.set("status", filters.status);
+  const query = params.toString();
+  return requestJson(`/events${query ? `?${query}` : ""}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
+ * Recupera gli Event entro un raggio (in metri) dalle coordinate indicate.
+ * @param {number} latitude
+ * @param {number} longitude
+ * @param {number} [radius=1000]
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchNearbyEvents(latitude, longitude, radius = 1000) {
+  const params = new URLSearchParams({
+    latitude: String(latitude),
+    longitude: String(longitude),
+    radius: String(radius),
+  });
+  return requestJson(`/events/nearby?${params.toString()}`, {
     method: "GET",
     headers: { Accept: "application/json" },
   });

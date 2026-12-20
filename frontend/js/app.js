@@ -34,8 +34,10 @@ const tabButtons = document.querySelectorAll(".tab-btn[data-tab]");
 const tabPanels = {
   reports: document.getElementById("tab-panel-reports"),
   nearby: document.getElementById("tab-panel-nearby"),
-  new: document.getElementById("tab-panel-new"),
 };
+const newReportSheet = document.getElementById("new-report-sheet");
+const newReportOpenBtn = document.getElementById("new-report-open");
+const sheetCloseBtn = document.getElementById("sheet-close");
 const severityFilterChips = document.querySelectorAll(".filter-chip[data-severity-filter]");
 const styleButtons = document.querySelectorAll(".style-btn[data-style]");
 const toggle3DBtn = document.getElementById("toggle-3d-btn");
@@ -122,7 +124,7 @@ function showBackendResponse(data) {
     ["GeoCell", report.geoCell || "-"],
     ["Strada", formatRoad(report.road)],
     ["Descrizione", report.description || "Nessuna"],
-    ["Stato", report.status],
+    ["Evento", report.eventId],
     ["TTL", report.ttl != null ? `${report.ttl}s` : "-"],
     ["Creata il", report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : "-"],
   ];
@@ -168,7 +170,7 @@ function computeListSignature(reports) {
     return `${activeSeverityFilter}:empty`;
   }
   const itemsKey = reports
-    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.createdAt || ""}`)
+    .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.reportCount || ""}|${r?.lastReportedAt || ""}`)
     .sort()
     .join(";");
   return `${activeSeverityFilter}:${itemsKey}`;
@@ -181,6 +183,10 @@ function updateReportsView(forceRender = false) {
   if (reportsCountBadge) {
     reportsCountBadge.textContent = String(allReports.length);
   }
+  // Visibile anche a pannello ridotto
+  const confirmedCount = allReports.filter((r) => r.status === "confirmed").length;
+  document.getElementById("browse-summary").textContent =
+    `${allReports.length} ${allReports.length === 1 ? "evento attivo" : "eventi attivi"} · ${confirmedCount} confermati`;
 
   if (forceRender || nextSignature !== lastRenderedSignature) {
     lastRenderedSignature = nextSignature;
@@ -209,9 +215,41 @@ function selectReportOnMap(report, cardElement) {
   if (window.StreetSignalMap) {
     window.StreetSignalMap.focusReport(report);
   }
+  // Il pannello si riduce per lasciare vedere l'evento sulla mappa
+  setSheetCollapsed(sidebar, true);
 }
 
-function renderReportList(container, reports, emptyMessage, preserveOrder = false) {
+function formatDistance(meters) {
+  return meters >= 1000 ? `${(meters / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km` : `${Math.round(meters)} m`;
+}
+
+function distanceMeters(from, location) {
+  const [lon, lat] = location.coordinates;
+  const rad = Math.PI / 180;
+  const dLat = (lat - from.latitude) * rad;
+  const dLon = (lon - from.longitude) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(from.latitude * rad) * Math.cos(lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+const relativeTime = new Intl.RelativeTimeFormat("it-IT", { numeric: "auto" });
+function formatRelativeTime(isoDate) {
+  const seconds = (new Date(isoDate).getTime() - Date.now()) / 1000;
+  const units = [["day", 86400], ["hour", 3600], ["minute", 60]];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return relativeTime.format(Math.round(seconds / size), unit);
+  }
+  return "adesso";
+}
+
+function createChip(text, className = "") {
+  const chip = document.createElement("span");
+  chip.className = `meta-chip ${className}`.trim();
+  chip.textContent = text;
+  return chip;
+}
+
+function renderReportList(container, reports, emptyMessage, preserveOrder = false, origin = null) {
   container.innerHTML = "";
 
   if (!Array.isArray(reports) || reports.length === 0) {
@@ -225,14 +263,15 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
   const items = preserveOrder
     ? reports
     : [...reports].sort((a, b) => {
-        const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
-        const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+        const timeA = new Date(a.lastReportedAt || a.createdAt || 0).getTime();
+        const timeB = new Date(b.lastReportedAt || b.createdAt || 0).getTime();
         return timeB - timeA;
       });
 
   for (const report of items) {
+    const sevKey = report.severity || "low";
     const item = document.createElement("article");
-    item.className = "report-item";
+    item.className = `report-item sev-${sevKey}`;
     item.tabIndex = 0;
     if (selectedReportId && report.id === selectedReportId) {
       item.classList.add("is-selected");
@@ -245,7 +284,6 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
     title.textContent = EVENT_TYPE_LABELS[report.eventType] || report.eventType || "Segnalazione";
 
     const badge = document.createElement("span");
-    const sevKey = report.severity || "low";
     badge.className = `badge badge-${sevKey}`;
     badge.textContent = SEVERITY_LABELS[sevKey] || sevKey;
 
@@ -266,13 +304,32 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
       item.appendChild(desc);
     }
 
-    const meta = document.createElement("p");
+    const meta = document.createElement("div");
     meta.className = "report-meta";
-    const coords = formatCoordinates(report.location);
-    const created = report.createdAt
-      ? new Date(report.createdAt).toLocaleString("it-IT")
-      : "-";
-    meta.textContent = `${coords} · geoCell: ${report.geoCell || "-"} · ${created}`;
+    if (report.status) {
+      const confirmed = report.status === "confirmed";
+      meta.appendChild(
+        createChip(
+          confirmed ? "✓ Confermato" : `Da confermare · ${report.uniqueReporterCount}/3`,
+          confirmed ? "chip-confirmed" : "chip-pending"
+        )
+      );
+    }
+    if (report.reportCount != null) {
+      meta.appendChild(createChip(`${report.reportCount} ${report.reportCount === 1 ? "segnalazione" : "segnalazioni"}`));
+    }
+    if (origin && report.location?.coordinates?.length >= 2) {
+      meta.appendChild(createChip(formatDistance(distanceMeters(origin, report.location))));
+    }
+    const lastDate = report.lastReportedAt || report.createdAt;
+    if (lastDate) {
+      const time = document.createElement("time");
+      time.className = "report-time";
+      time.dateTime = lastDate;
+      time.title = new Date(lastDate).toLocaleString("it-IT");
+      time.textContent = formatRelativeTime(lastDate);
+      meta.appendChild(time);
+    }
     item.appendChild(meta);
 
     item.addEventListener("click", () => selectReportOnMap(report, item));
@@ -300,7 +357,8 @@ async function loadReports({ silent = false } = {}) {
   }
 
   try {
-    const reports = await fetchReports();
+    // La mappa mostra gli Event aggregati: un marker per Event, non per Report
+    const reports = await fetchEvents();
     lastFetchTimestamp = Date.now();
     allReports = Array.isArray(reports) ? reports : [];
     clearBoxStatus(reportsStatusBox);
@@ -373,29 +431,66 @@ tabButtons.forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
-function setSidebarCollapsed(collapsed) {
-  sidebar.classList.toggle("is-collapsed", collapsed);
-  sidebarToggleBtn.setAttribute("aria-expanded", String(!collapsed));
-  if (mobileSidebarOpenBtn) {
-    mobileSidebarOpenBtn.hidden = !collapsed;
-  }
-  setTimeout(() => {
-    if (window.StreetSignalMap) {
-      window.StreetSignalMap.resize();
-    }
-  }, 240);
+/* --- Pannelli dal basso: Eventi/Vicinanze (#sidebar) e Nuova segnalazione ---
+   Uno solo aperto alla volta; la maniglia li riduce alla sola intestazione. */
+function setSheetCollapsed(sheet, collapsed) {
+  sheet.classList.toggle("is-collapsed", collapsed);
+  sheet.querySelector(".sheet-handle").setAttribute("aria-expanded", String(!collapsed));
 }
 
-sidebarToggleBtn.addEventListener("click", () => {
-  const isCollapsed = sidebar.classList.contains("is-collapsed");
-  setSidebarCollapsed(!isCollapsed);
+document.querySelectorAll(".bottom-sheet .sheet-handle").forEach((handle) => {
+  const sheet = handle.closest(".bottom-sheet");
+  handle.addEventListener("click", () => setSheetCollapsed(sheet, !sheet.classList.contains("is-collapsed")));
 });
 
-if (mobileSidebarOpenBtn) {
-  mobileSidebarOpenBtn.addEventListener("click", () => {
-    setSidebarCollapsed(false);
-  });
+function isBrowseSheetOpen() {
+  return !sidebar.hidden;
 }
+
+function openBrowseSheet() {
+  if (isNewReportSheetOpen()) closeNewReportSheet({ restoreFocus: false });
+  sidebar.hidden = false;
+  setSheetCollapsed(sidebar, false);
+  mobileSidebarOpenBtn.setAttribute("aria-expanded", "true");
+}
+
+function closeBrowseSheet() {
+  sidebar.hidden = true;
+  mobileSidebarOpenBtn.setAttribute("aria-expanded", "false");
+}
+
+mobileSidebarOpenBtn.addEventListener("click", () =>
+  isBrowseSheetOpen() && !sidebar.classList.contains("is-collapsed") ? closeBrowseSheet() : openBrowseSheet()
+);
+sidebarToggleBtn.addEventListener("click", closeBrowseSheet);
+
+function isNewReportSheetOpen() {
+  return !newReportSheet.hidden;
+}
+
+function openNewReportSheet() {
+  closeBrowseSheet();
+  newReportSheet.hidden = false;
+  setSheetCollapsed(newReportSheet, false);
+  newReportOpenBtn.setAttribute("aria-expanded", "true");
+  eventTypeSelect.focus();
+}
+
+function closeNewReportSheet({ restoreFocus = true } = {}) {
+  newReportSheet.hidden = true;
+  newReportOpenBtn.setAttribute("aria-expanded", "false");
+  if (restoreFocus) newReportOpenBtn.focus();
+}
+
+newReportOpenBtn.addEventListener("click", () =>
+  isNewReportSheetOpen() ? closeNewReportSheet() : openNewReportSheet()
+);
+sheetCloseBtn.addEventListener("click", () => closeNewReportSheet());
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (isNewReportSheetOpen()) closeNewReportSheet();
+  else if (isBrowseSheetOpen()) closeBrowseSheet();
+});
 
 /* --- Severity Filter Chips --- */
 severityFilterChips.forEach((chip) => {
@@ -554,7 +649,7 @@ window.StreetSignalAutocomplete.attach({
     if (window.StreetSignalMap) {
       window.StreetSignalMap.centerOn(place.longitude, place.latitude, 16);
     }
-    if (activeTab === "new") {
+    if (isNewReportSheetOpen()) {
       latitudeInput.value = place.latitude.toFixed(6);
       longitudeInput.value = place.longitude.toFixed(6);
       roadNameInput.value = place.streetName || place.label;
@@ -649,28 +744,12 @@ form.addEventListener("submit", async (event) => {
     showBackendResponse(data);
     form.reset();
 
-    const createdReport = data.report || data;
-    if (createdReport && createdReport.id) {
-      allReports = [
-        createdReport,
-        ...allReports.filter((item) => item.id !== createdReport.id),
-      ];
-      lastRenderedSignature = null;
-      if (reportsCountBadge) {
-        reportsCountBadge.textContent = String(allReports.length);
-      }
-      renderReportList(
-        reportsList,
-        getFilteredReports(),
-        "Nessuna segnalazione presente."
-      );
-
-      if (window.StreetSignalMap) {
-        if (activeSeverityFilter === "all" || createdReport.severity === activeSeverityFilter) {
-          window.StreetSignalMap.addReport(createdReport);
-        }
-        window.StreetSignalMap.focusReport(createdReport);
-      }
+    // La segnalazione può essere confluita in un Event esistente: ricarica gli Event
+    // e porta la mappa su quello a cui è stata associata.
+    await loadReports({ silent: true });
+    const targetEvent = allReports.find((item) => item.id === data.eventId);
+    if (targetEvent && window.StreetSignalMap) {
+      window.StreetSignalMap.focusReport(targetEvent);
     }
   } catch (error) {
     showStatus(`Errore durante l'invio: ${error.message}`, "error");
@@ -684,15 +763,14 @@ form.addEventListener("submit", async (event) => {
 nearbyGeoBtn.addEventListener("click", async () => {
   clearBoxStatus(nearbyStatusBox);
   nearbyGeoBtn.disabled = true;
-  nearbyGeoBtn.textContent = "Rilevamento...";
 
   try {
     const pos = await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 14 });
     nearbyLatInput.value = pos.latitude.toFixed(6);
     nearbyLonInput.value = pos.longitude.toFixed(6);
+    nearbyForm.requestSubmit();
   } finally {
     nearbyGeoBtn.disabled = false;
-    nearbyGeoBtn.textContent = "Usa la mia posizione";
   }
 });
 
@@ -706,14 +784,36 @@ if (nearbyMapCenterBtn) {
     }
     nearbyLatInput.value = center.latitude.toFixed(6);
     nearbyLonInput.value = center.longitude.toFixed(6);
+    nearbyForm.requestSubmit();
   });
 }
+
+const radiusChips = document.querySelectorAll(".radius-picker [data-radius]");
+function syncRadiusChips() {
+  radiusChips.forEach((chip) => {
+    const active = chip.dataset.radius === nearbyRadiusInput.value;
+    chip.classList.toggle("is-active", active);
+    chip.setAttribute("aria-pressed", String(active));
+  });
+}
+radiusChips.forEach((chip) => {
+  chip.addEventListener("click", () => {
+    nearbyRadiusInput.value = chip.dataset.radius;
+    syncRadiusChips();
+    // Con un punto già scelto, cambiare raggio rilancia la ricerca
+    if (nearbyLatInput.value && nearbyLonInput.value) nearbyForm.requestSubmit();
+  });
+});
+nearbyRadiusInput.addEventListener("input", syncRadiusChips);
+syncRadiusChips();
 
 nearbyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearBoxStatus(nearbyStatusBox);
 
-  if (!nearbyForm.reportValidity()) {
+  if (!nearbyForm.checkValidity()) {
+    document.getElementById("nearby-manual").open = true;
+    nearbyForm.reportValidity();
     return;
   }
 
@@ -725,16 +825,17 @@ nearbyForm.addEventListener("submit", async (event) => {
   nearbySubmitBtn.textContent = "Ricerca...";
 
   try {
-    const reports = await fetchNearbyReports(latitude, longitude, radius);
+    const reports = await fetchNearbyEvents(latitude, longitude, radius);
     renderReportList(
       nearbyList,
       reports,
-      `Nessuna segnalazione trovata entro ${radius} m.`,
-      true
+      `Nessun evento entro ${formatDistance(radius)}.`,
+      true,
+      { latitude, longitude }
     );
     showBoxStatus(
       nearbyStatusBox,
-      `Trovate ${reports.length} segnalazioni entro ${radius} m (ordinate dalla più vicina).`,
+      `${reports.length} ${reports.length === 1 ? "evento" : "eventi"} entro ${formatDistance(radius)}, dal più vicino.`,
       "success"
     );
     if (window.StreetSignalMap) {
@@ -756,7 +857,7 @@ refreshReportsBtn.addEventListener("click", () => loadReports({ silent: false })
   if (window.StreetSignalMap) {
     await window.StreetSignalMap.init({
       onMapClick: ({ latitude, longitude }) => {
-        if (activeTab === "new") {
+        if (isNewReportSheetOpen()) {
           latitudeInput.value = latitude.toFixed(6);
           longitudeInput.value = longitude.toFixed(6);
         } else if (activeTab === "nearby") {

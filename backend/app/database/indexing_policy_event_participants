@@ -1,0 +1,10 @@
+{
+  "indexingMode": "consistent",
+  "automatic": true,
+  "includedPaths": [
+    { "path": "/eventId/?" }
+  ],
+  "excludedPaths": [
+    { "path": "/*" }
+  ]
+}

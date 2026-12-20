@@ -4,6 +4,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 import geohash2
 import pytest
+from pydantic import ValidationError
 
 from app.routes import reports as reports_router
 from app.routes.reports import get_report
@@ -37,19 +38,62 @@ def test_create_report_populates_geo_cell():
         location=GeoJSONPoint(coordinates=[14.2681, 40.8518]),
     )
 
-    report = create_report(payload)
+    report = create_report(payload, user_id="user-1", event_id="event-1")
 
     expected = geohash2.encode(40.8518, 14.2681, precision=DEFAULT_GEOCELL_PRECISION)
     assert report.geoCell == expected
     assert report.ttl == 7200
-    assert report.status == "active"
-    assert report.isVerified is False
+    assert report.userId == "user-1"
+    assert report.eventId == "event-1"
+    assert report.location.coordinates == (14.2681, 40.8518)
+    dumped = report.model_dump(mode="json")
+    assert "status" not in dumped and "isVerified" not in dumped
+
+
+def test_report_requires_non_empty_event_id():
+    base = {
+        "id": "r1",
+        "userId": "u1",
+        "geoCell": "sr60ks",
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "accident",
+        "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+    with pytest.raises(ValidationError):
+        Report.model_validate(base)
+    for bad in (None, ""):
+        with pytest.raises(ValidationError):
+            Report.model_validate({**base, "eventId": bad})
+    assert Report.model_validate({**base, "eventId": "e1"}).eventId == "e1"
+
+
+def test_legacy_report_fields_are_mapped_or_skipped():
+    legacy = {
+        "id": "old-1",
+        "UserId": "TODO",
+        "geoCell": "sr60ks",
+        "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600,
+        "eventType": "accident",
+        "severity": "high",
+        "status": "active",
+        "isVerified": False,
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+    # Senza eventId il documento legacy viene scartato invece di far fallire l'endpoint
+    assert reports_service.parse_report_item(legacy) is None
+
+    report = reports_service.parse_report_item({**legacy, "eventId": "e1"})
+    assert report.userId == "TODO"
 
 
 def test_normalize_cosmos_item_strips_legacy_road_fields():
     legacy_item = {
         "id": "report-1",
-        "UserId": "user-1",
+        "userId": "user-1",
+        "eventId": "event-1",
         "geoCell": "sr60ksv",
         "createdAt": "2026-12-13T00:00:00Z",
         "ttl": 3600,
@@ -73,7 +117,8 @@ def test_normalize_cosmos_item_strips_legacy_road_fields():
 def test_get_report_by_id_found_and_not_found(monkeypatch):
     sample_item = {
         "id": "report-42",
-        "UserId": "user-1",
+        "userId": "user-1",
+        "eventId": "event-1",
         "geoCell": "sr60ksv",
         "createdAt": "2026-12-13T00:00:00Z",
         "ttl": 3600,
@@ -150,7 +195,8 @@ def test_get_nearby_reports_filters_by_haversine_and_sorts(monkeypatch):
 
     close_item = {
         "id": "close-1",
-        "UserId": "u1",
+        "userId": "u1",
+        "eventId": "e1",
         "geoCell": compute_geo_cell(14.2690, 40.8520),
         "createdAt": "2026-12-13T00:00:00Z",
         "ttl": 3600,
@@ -160,7 +206,8 @@ def test_get_nearby_reports_filters_by_haversine_and_sorts(monkeypatch):
     }
     near_edge_item = {
         "id": "near-2",
-        "UserId": "u1",
+        "userId": "u1",
+        "eventId": "e1",
         "geoCell": compute_geo_cell(14.2750, 40.8580),
         "createdAt": "2026-12-13T00:00:00Z",
         "ttl": 3600,
@@ -170,7 +217,8 @@ def test_get_nearby_reports_filters_by_haversine_and_sorts(monkeypatch):
     }
     outside_item = {
         "id": "far-3",
-        "UserId": "u1",
+        "userId": "u1",
+        "eventId": "e1",
         "geoCell": compute_geo_cell(14.2850, 40.8650),
         "createdAt": "2026-12-13T00:00:00Z",
         "ttl": 3600,
@@ -278,3 +326,69 @@ def test_covering_geohashes_handles_antimeridian_and_high_latitude():
     )
     assert diag_cell in covering_high
 
+
+
+def test_post_report_passes_user_header_to_association_service(monkeypatch):
+    seen = []
+
+    async def fake_submit_report(data, user_id):
+        seen.append(user_id)
+        return create_report(data, user_id=user_id, event_id="e1")
+
+    monkeypatch.setattr(reports_router, "submit_report", fake_submit_report)
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+    body = {
+        "eventType": "accident",
+        "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+
+    res = client.post("/reports", json=body, headers={"X-User-Id": "device-1"})
+    assert res.status_code == 201 and res.json()["eventId"] == "e1"
+    assert client.post("/reports", json=body).status_code == 201
+    assert seen == ["device-1", "anonymous"]
+    # Caratteri non ammessi in un id Cosmos DB
+    assert client.post("/reports", json=body, headers={"X-User-Id": "a/b"}).status_code == 422
+    # eventId è assegnato dal server
+    assert client.post("/reports", json={**body, "eventId": "x"}).status_code == 422
+
+
+def test_withdraw_route_maps_errors(monkeypatch):
+    from app.services.event_association_service import ReportNotFoundError, ReportOwnershipError
+
+    async def fake_withdraw(report_id, user_id):
+        if report_id == "missing":
+            raise ReportNotFoundError(report_id)
+        if user_id != "owner":
+            raise ReportOwnershipError(report_id)
+        report = create_report(
+            ReportCreate(eventType="accident", severity="high",
+                         location=GeoJSONPoint(coordinates=[14.2681, 40.8518])),
+            user_id="owner", event_id="e1",
+        )
+        return report.model_copy(update={"withdrawnAt": report.createdAt})
+
+    monkeypatch.setattr(reports_router, "withdraw_report", fake_withdraw)
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+    assert client.post("/reports/missing/withdraw", headers={"X-User-Id": "owner"}).status_code == 404
+    assert client.post("/reports/r1/withdraw", headers={"X-User-Id": "other"}).status_code == 403
+    res = client.post("/reports/r1/withdraw", headers={"X-User-Id": "owner"})
+    assert res.status_code == 200 and res.json()["withdrawnAt"]
+
+
+def test_withdrawn_reports_are_hidden_from_lists(monkeypatch):
+    base = {
+        "userId": "u1", "eventId": "e1", "geoCell": "sr60ks", "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600, "eventType": "accident", "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+
+    async def fake_query_items(query, parameters=None):
+        return [{**base, "id": "active"}, {**base, "id": "gone", "withdrawnAt": "2026-12-13T01:00:00Z"}]
+
+    monkeypatch.setattr(reports_service, "query_items", fake_query_items)
+    assert [r.id for r in asyncio.run(reports_service.get_reports())] == ["active"]
