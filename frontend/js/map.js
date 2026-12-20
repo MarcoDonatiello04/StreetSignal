@@ -31,33 +31,10 @@
     },
   };
 
-  const SEVERITY_META = {
-    high: { color: "#dc2626", label: "Alta", badgeClass: "badge-high" },
-    medium: { color: "#f97316", label: "Media", badgeClass: "badge-medium" },
-    low: { color: "#16a34a", label: "Bassa", badgeClass: "badge-low" },
-  };
-
-  const EVENT_STATUS_LABELS = {
-    pending: "Da confermare",
-    confirmed: "Confermato",
-  };
-
-  const EVENT_LABELS = {
-    accident: "Incidente",
-    traffic_jam: "Coda / Traffico bloccato",
-    slow_traffic: "Rallentamento",
-    free_flow: "Traffico scorrevole",
-    roadworks: "Lavori in corso",
-    road_closed: "Strada chiusa",
-    vehicle_stopped: "Veicolo fermo",
-    weather: "Meteo avverso",
-  };
-
   let mapInstance = null;
   let reportsDataSource = null;
   let reportsBubbleLayer = null;
   let buildingsExtrusionLayer = null;
-  let popupInstance = null;
   let userLocationMarker = null;
   let pendingUserLocation = null;
   let lastUserLocation = null;
@@ -72,15 +49,6 @@
   let markerClickGuard = false;
   let onMapClickCallback = null;
   let onCameraChangeCallback = null;
-
-  function escapeHtml(value) {
-    return String(value)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
 
   function isLocalHost() {
     const host = window.location.hostname;
@@ -170,81 +138,10 @@
     return [lon, lat];
   }
 
-  function getSeverityMeta(severity) {
-    return SEVERITY_META[severity] || SEVERITY_META.low;
-  }
-
-  function sanitizePhotoUrl(url) {
-    if (typeof url !== "string" || !url.trim()) return null;
-    try {
-      const parsed = new URL(url.trim());
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        return parsed.href;
-      }
-    } catch {
-      return null;
-    }
-    return null;
-  }
-
-  function buildPopupHtml(report) {
-    const sev = getSeverityMeta(report.severity);
-    const eventTitle = EVENT_LABELS[report.eventType] || report.eventType || "Segnalazione";
-    const roadName = report.road && report.road.name ? report.road.name : null;
-    const description = report.description ? report.description : null;
-    // Un Event mostra la data dell'ultima segnalazione, un Report la propria
-    const lastDate = report.lastReportedAt || report.createdAt;
-    const createdAt = lastDate ? new Date(lastDate).toLocaleString("it-IT") : null;
-    const photoUrl = sanitizePhotoUrl(report.photoUrl);
-
-    const parts = [
-      `<div class="ss-popup">`,
-      `<div class="ss-popup-header">`,
-      `<h3 class="ss-popup-title">${escapeHtml(eventTitle)}</h3>`,
-      `<span class="badge ${sev.badgeClass}">${escapeHtml(sev.label)}</span>`,
-      `</div>`,
-    ];
-
-    if (roadName) {
-      parts.push(`<p class="ss-popup-road">${escapeHtml(roadName)}</p>`);
-    }
-
-    if (description) {
-      parts.push(`<p class="ss-popup-desc">${escapeHtml(description)}</p>`);
-    }
-
-    const metaRows = [];
-    if (createdAt) {
-      metaRows.push(`<span><strong>Data:</strong> ${escapeHtml(createdAt)}</span>`);
-    }
-    if (report.reportCount != null) {
-      metaRows.push(`<span><strong>Segnalazioni:</strong> ${escapeHtml(report.reportCount)} · <strong>Utenti:</strong> ${escapeHtml(report.uniqueReporterCount)}</span>`);
-    }
-    if (report.status) {
-      metaRows.push(`<span><strong>Stato:</strong> ${escapeHtml(EVENT_STATUS_LABELS[report.status] || report.status)}</span>`);
-    }
-
-    if (metaRows.length > 0) {
-      parts.push(`<div class="ss-popup-meta">${metaRows.join("")}</div>`);
-    }
-
-    if (photoUrl) {
-      parts.push(
-        `<img class="ss-popup-photo" src="${escapeHtml(photoUrl)}" alt="Foto della segnalazione" loading="lazy">`
-      );
-    }
-
-    parts.push(`</div>`);
-    return parts.join("");
-  }
-
-  function openReportPopup(report, position) {
-    if (!mapInstance || !popupInstance || !isMapReady || !report) return;
-    popupInstance.setOptions({
-      content: buildPopupHtml(report),
-      position,
-    });
-    popupInstance.open(mapInstance);
+  // Il dettaglio dell'Event lo mostra l'app (scheda in vetro), non un popup della mappa
+  function openReportPopup(report) {
+    if (!report) return;
+    window.dispatchEvent(new CustomEvent("streetsignal:event-open", { detail: report }));
   }
 
   function reportToFeature(report, index = 0) {
@@ -308,9 +205,6 @@
     // Aggiorna la DataSource in un'unica operazione batch senza ricreare mappa o layer.
     reportsDataSource.setShapes(features);
 
-    if (popupInstance && popupInstance.isOpen()) {
-      popupInstance.close();
-    }
   }
 
   function addReport(report) {
@@ -511,11 +405,6 @@
         { position: "bottom-right" }
       );
 
-      popupInstance = new atlas.Popup({
-        pixelOffset: [0, -14],
-        closeButton: true,
-      });
-
       if (typeof ResizeObserver !== "undefined") {
         let resizeRaf = null;
         const resizeObserver = new ResizeObserver(() => {
@@ -573,7 +462,7 @@
             const props = shape.getProperties ? shape.getProperties() : shape.properties;
             const entry = props?.reportId ? activeReportsById.get(String(props.reportId)) : null;
             if (entry) {
-              openReportPopup(entry.report, entry.coords);
+              openReportPopup(entry.report);
             }
           });
 
@@ -762,7 +651,7 @@
       type: "ease",
       duration: 450,
     });
-    openReportPopup(report, coords);
+    openReportPopup(report);
     return true;
   }
 

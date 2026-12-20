@@ -149,3 +149,41 @@ async function fetchNearbyReports(latitude, longitude, radius = 1000) {
     headers: { Accept: "application/json" },
   });
 }
+
+/**
+ * Dettaglio aggiornato di un Event (lettura puntuale con la sua geoCell).
+ * @param {object} event
+ * @returns {Promise<object>}
+ */
+async function fetchEvent(event) {
+  const params = event.geoCell ? `?geoCell=${encodeURIComponent(event.geoCell)}` : "";
+  return requestJson(`/events/${encodeURIComponent(event.id)}${params}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
+ * Segnalazioni valide di un Event, dalla più recente.
+ * @param {object} event
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchEventReports(event) {
+  const params = event.geoCell ? `?geoCell=${encodeURIComponent(event.geoCell)}` : "";
+  return requestJson(`/events/${encodeURIComponent(event.id)}/reports${params}`, {
+    method: "GET",
+    headers: { Accept: "application/json" },
+  });
+}
+
+/**
+ * Elimina (ritira) una propria segnalazione: il backend ricalcola l'Event o lo rimuove.
+ * @param {string} reportId
+ * @returns {Promise<object>}
+ */
+async function withdrawReport(reportId) {
+  return requestJson(`/reports/${encodeURIComponent(reportId)}/withdraw`, {
+    method: "POST",
+    headers: { Accept: "application/json", "X-User-Id": getClientUserId() },
+  });
+}
