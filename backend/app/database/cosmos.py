@@ -17,6 +17,10 @@ COSMOS_DATABASE = os.environ["COSMOS_DATABASE"]
 COSMOS_CONTAINER = os.environ["COSMOS_CONTAINER"]
 COSMOS_EVENTS_CONTAINER = os.getenv("COSMOS_EVENTS_CONTAINER", "Events")
 COSMOS_PARTICIPANTS_CONTAINER = os.getenv("COSMOS_PARTICIPANTS_CONTAINER", "EventParticipants")
+# Database di Events ed EventParticipants: per default lo stesso dei Report. Può essere
+# separato (es. throughput condiviso) quando il limite RU/s dell'account non basta per
+# un throughput dedicato a ogni container.
+COSMOS_EVENTS_DATABASE = os.getenv("COSMOS_EVENTS_DATABASE", COSMOS_DATABASE)
 
 # Nome logico usato dal codice -> nome reale del container su Cosmos DB
 CONTAINER_NAMES = {
@@ -97,4 +101,6 @@ def get_container(name: str = "reports"):
     if name == "reports":
         return container
     # Nessuna chiamata di rete: un container mancante emerge alla prima operazione
-    return database.get_container_client(CONTAINER_NAMES[name])
+    return client.get_database_client(COSMOS_EVENTS_DATABASE).get_container_client(
+        CONTAINER_NAMES[name]
+    )
