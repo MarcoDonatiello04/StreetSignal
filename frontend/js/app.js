@@ -212,9 +212,43 @@ function selectReportOnMap(report, cardElement) {
   if (window.StreetSignalMap) {
     window.StreetSignalMap.focusReport(report);
   }
+  // Sul telefono il pannello copre la mappa: lo chiude per mostrare l'evento scelto
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    setSidebarCollapsed(true);
+  }
 }
 
-function renderReportList(container, reports, emptyMessage, preserveOrder = false) {
+function formatDistance(meters) {
+  return meters >= 1000 ? `${(meters / 1000).toLocaleString("it-IT", { maximumFractionDigits: 1 })} km` : `${Math.round(meters)} m`;
+}
+
+function distanceMeters(from, location) {
+  const [lon, lat] = location.coordinates;
+  const rad = Math.PI / 180;
+  const dLat = (lat - from.latitude) * rad;
+  const dLon = (lon - from.longitude) * rad;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(from.latitude * rad) * Math.cos(lat * rad) * Math.sin(dLon / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+
+const relativeTime = new Intl.RelativeTimeFormat("it-IT", { numeric: "auto" });
+function formatRelativeTime(isoDate) {
+  const seconds = (new Date(isoDate).getTime() - Date.now()) / 1000;
+  const units = [["day", 86400], ["hour", 3600], ["minute", 60]];
+  for (const [unit, size] of units) {
+    if (Math.abs(seconds) >= size) return relativeTime.format(Math.round(seconds / size), unit);
+  }
+  return "adesso";
+}
+
+function createChip(text, className = "") {
+  const chip = document.createElement("span");
+  chip.className = `meta-chip ${className}`.trim();
+  chip.textContent = text;
+  return chip;
+}
+
+function renderReportList(container, reports, emptyMessage, preserveOrder = false, origin = null) {
   container.innerHTML = "";
 
   if (!Array.isArray(reports) || reports.length === 0) {
@@ -234,8 +268,9 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
       });
 
   for (const report of items) {
+    const sevKey = report.severity || "low";
     const item = document.createElement("article");
-    item.className = "report-item";
+    item.className = `report-item sev-${sevKey}`;
     item.tabIndex = 0;
     if (selectedReportId && report.id === selectedReportId) {
       item.classList.add("is-selected");
@@ -248,7 +283,6 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
     title.textContent = EVENT_TYPE_LABELS[report.eventType] || report.eventType || "Segnalazione";
 
     const badge = document.createElement("span");
-    const sevKey = report.severity || "low";
     badge.className = `badge badge-${sevKey}`;
     badge.textContent = SEVERITY_LABELS[sevKey] || sevKey;
 
@@ -269,15 +303,32 @@ function renderReportList(container, reports, emptyMessage, preserveOrder = fals
       item.appendChild(desc);
     }
 
-    const meta = document.createElement("p");
+    const meta = document.createElement("div");
     meta.className = "report-meta";
-    const coords = formatCoordinates(report.location);
+    if (report.status) {
+      const confirmed = report.status === "confirmed";
+      meta.appendChild(
+        createChip(
+          confirmed ? "✓ Confermato" : `Da confermare · ${report.uniqueReporterCount}/3`,
+          confirmed ? "chip-confirmed" : "chip-pending"
+        )
+      );
+    }
+    if (report.reportCount != null) {
+      meta.appendChild(createChip(`${report.reportCount} ${report.reportCount === 1 ? "segnalazione" : "segnalazioni"}`));
+    }
+    if (origin && report.location?.coordinates?.length >= 2) {
+      meta.appendChild(createChip(formatDistance(distanceMeters(origin, report.location))));
+    }
     const lastDate = report.lastReportedAt || report.createdAt;
-    const created = lastDate ? new Date(lastDate).toLocaleString("it-IT") : "-";
-    const eventInfo = report.reportCount != null
-      ? ` · ${report.reportCount} segnalazioni · ${report.uniqueReporterCount} utenti · ${report.status === "confirmed" ? "confermato" : "da confermare"}`
-      : "";
-    meta.textContent = `${coords}${eventInfo} · ${created}`;
+    if (lastDate) {
+      const time = document.createElement("time");
+      time.className = "report-time";
+      time.dateTime = lastDate;
+      time.title = new Date(lastDate).toLocaleString("it-IT");
+      time.textContent = formatRelativeTime(lastDate);
+      meta.appendChild(time);
+    }
     item.appendChild(meta);
 
     item.addEventListener("click", () => selectReportOnMap(report, item));
@@ -712,15 +763,14 @@ form.addEventListener("submit", async (event) => {
 nearbyGeoBtn.addEventListener("click", async () => {
   clearBoxStatus(nearbyStatusBox);
   nearbyGeoBtn.disabled = true;
-  nearbyGeoBtn.textContent = "Rilevamento...";
 
   try {
     const pos = await window.StreetSignalLocation.obtainCurrentPosition({ centerMap: true, zoom: 14 });
     nearbyLatInput.value = pos.latitude.toFixed(6);
     nearbyLonInput.value = pos.longitude.toFixed(6);
+    nearbyForm.requestSubmit();
   } finally {
     nearbyGeoBtn.disabled = false;
-    nearbyGeoBtn.textContent = "Usa la mia posizione";
   }
 });
 
@@ -734,14 +784,36 @@ if (nearbyMapCenterBtn) {
     }
     nearbyLatInput.value = center.latitude.toFixed(6);
     nearbyLonInput.value = center.longitude.toFixed(6);
+    nearbyForm.requestSubmit();
   });
 }
+
+const radiusChips = document.querySelectorAll(".radius-picker [data-radius]");
+function syncRadiusChips() {
+  radiusChips.forEach((chip) => {
+    const active = chip.dataset.radius === nearbyRadiusInput.value;
+    chip.classList.toggle("is-active", active);
+    chip.setAttribute("aria-pressed", String(active));
+  });
+}
+radiusChips.forEach((chip) => {
+  chip.addEventListener("click", () => {
+    nearbyRadiusInput.value = chip.dataset.radius;
+    syncRadiusChips();
+    // Con un punto già scelto, cambiare raggio rilancia la ricerca
+    if (nearbyLatInput.value && nearbyLonInput.value) nearbyForm.requestSubmit();
+  });
+});
+nearbyRadiusInput.addEventListener("input", syncRadiusChips);
+syncRadiusChips();
 
 nearbyForm.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearBoxStatus(nearbyStatusBox);
 
-  if (!nearbyForm.reportValidity()) {
+  if (!nearbyForm.checkValidity()) {
+    document.getElementById("nearby-manual").open = true;
+    nearbyForm.reportValidity();
     return;
   }
 
@@ -757,12 +829,13 @@ nearbyForm.addEventListener("submit", async (event) => {
     renderReportList(
       nearbyList,
       reports,
-      `Nessun evento trovato entro ${radius} m.`,
-      true
+      `Nessun evento entro ${formatDistance(radius)}.`,
+      true,
+      { latitude, longitude }
     );
     showBoxStatus(
       nearbyStatusBox,
-      `Trovati ${reports.length} eventi entro ${radius} m (ordinati dal più vicino).`,
+      `${reports.length} ${reports.length === 1 ? "evento" : "eventi"} entro ${formatDistance(radius)}, dal più vicino.`,
       "success"
     );
     if (window.StreetSignalMap) {
