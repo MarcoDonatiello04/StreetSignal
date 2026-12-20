@@ -1410,17 +1410,19 @@ button:disabled {
   display: none;
 }
 
+/* Vetro in CSS: il contenuto cambia a ogni apertura e il componente con rifrazione SVG
+   ricalcolerebbe il filtro sopra la mappa WebGL a ogni modifica (lento sui telefoni) */
 .event-glass {
   display: block;
-  --glass-padding: 0;
-  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.22);
   border-radius: 24px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  box-shadow: 0 18px 50px rgba(15, 23, 42, 0.22), inset 1px 1px 1px rgba(255, 255, 255, 0.6);
+  -webkit-backdrop-filter: blur(18px) saturate(1.6);
+  backdrop-filter: blur(18px) saturate(1.6);
 }
 
 .event-card {
-  /* il componente in vetro imposta testo bianco e centrato */
-  color: var(--text);
-  text-align: left;
   max-height: min(60dvh, 560px);
   overflow-y: auto;
   padding: 1.1rem 1.15rem 1rem;
@@ -1669,4 +1671,17 @@ button:disabled {
 .pill:has(input:focus-visible) {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* Telefono: scheda evento a tutta larghezza e più bassa, la mappa resta visibile sopra */
+@media (max-width: 860px) {
+  .event-sheet {
+    width: calc(100% - 1rem);
+    bottom: calc(0.5rem + env(safe-area-inset-bottom));
+  }
+
+  .event-card {
+    max-height: 48dvh;
+    padding: 0.95rem 1rem 0.85rem;
+  }
 }
