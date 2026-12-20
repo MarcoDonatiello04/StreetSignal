@@ -61,8 +61,7 @@ body {
   width: 38px;
   height: 38px;
   border-radius: 10px;
-  background: linear-gradient(135deg, #2563eb, #1d4ed8);
-  color: #ffffff;
+  object-fit: cover;
   display: inline-flex;
   align-items: center;
   justify-content: center;
