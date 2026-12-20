@@ -213,7 +213,7 @@ function selectReportOnMap(report, cardElement) {
     window.StreetSignalMap.focusReport(report);
   }
   // Sul telefono il pannello copre la mappa: lo chiude per mostrare l'evento scelto
-  if (window.matchMedia("(max-width: 860px)").matches) {
+  if (isPhoneLayout()) {
     setSidebarCollapsed(true);
   }
 }
@@ -430,7 +430,15 @@ tabButtons.forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
+function isPhoneLayout() {
+  return window.matchMedia("(max-width: 860px)").matches;
+}
+
 function setSidebarCollapsed(collapsed) {
+  // Sul telefono pannello laterale e nuova segnalazione si sovrapporrebbero: uno alla volta
+  if (!collapsed && isPhoneLayout() && isNewReportSheetOpen()) {
+    closeNewReportSheet({ restoreFocus: false });
+  }
   sidebar.classList.toggle("is-collapsed", collapsed);
   sidebarToggleBtn.setAttribute("aria-expanded", String(!collapsed));
   if (mobileSidebarOpenBtn) {
@@ -463,22 +471,22 @@ function openNewReportSheet() {
   setSheetCollapsed(false);
   newReportOpenBtn.setAttribute("aria-expanded", "true");
   // Sul telefono il pannello laterale coprirebbe la mappa su cui si sceglie il punto
-  if (window.matchMedia("(max-width: 860px)").matches) {
+  if (isPhoneLayout()) {
     setSidebarCollapsed(true);
   }
   eventTypeSelect.focus();
 }
 
-function closeNewReportSheet() {
+function closeNewReportSheet({ restoreFocus = true } = {}) {
   newReportSheet.hidden = true;
   newReportOpenBtn.setAttribute("aria-expanded", "false");
-  newReportOpenBtn.focus();
+  if (restoreFocus) newReportOpenBtn.focus();
 }
 
 newReportOpenBtn.addEventListener("click", () =>
   isNewReportSheetOpen() ? closeNewReportSheet() : openNewReportSheet()
 );
-sheetCloseBtn.addEventListener("click", closeNewReportSheet);
+sheetCloseBtn.addEventListener("click", () => closeNewReportSheet());
 sheetHandleBtn.addEventListener("click", () =>
   setSheetCollapsed(!newReportSheet.classList.contains("is-collapsed"))
 );

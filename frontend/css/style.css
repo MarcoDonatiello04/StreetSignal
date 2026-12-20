@@ -1374,7 +1374,8 @@ button:disabled {
   display: flex;
   flex-direction: column;
   width: min(540px, 100%);
-  max-height: min(78dvh, 760px);
+  /* Non sale mai sopra la barra in vetro in alto */
+  max-height: min(78dvh, 760px, calc(100% - 8.5rem));
   transform: translateX(-50%);
   background: rgba(255, 255, 255, 0.97);
   border: 1px solid var(--border);
