@@ -506,20 +506,20 @@
         <span class="legend-item"><span class="legend-dot dot-low"></span>Bassa</span>
       </div>
 
-      <!-- Avviso configurazione locale Azure Maps (visibile solo se chiave assente) -->
+      <!-- Avviso Azure Maps (visibile se il token Entra ID non è disponibile) -->
       <div id="map-config-banner" class="map-config-banner" role="alert" hidden>
-        <h3>Configurazione locale Azure Maps richiesta</h3>
+        <h3>Azure Maps non disponibile</h3>
         <p id="map-config-message">
-          Inserisci la tua Azure Maps Subscription Key temporanea in <code>frontend/js/config.local.js</code> per visualizzare la mappa in locale.
+          Impossibile ottenere il token Azure Maps dal backend.
         </p>
       </div>
     </main>
   </div>
 
   <script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js"></script>
-  <script defer src="js/reports.js?v=5"></script>
-  <script defer src="js/map.js?v=5"></script>
-  <script defer src="js/location.js?v=5"></script>
+  <script defer src="js/reports.js?v=6"></script>
+  <script defer src="js/map.js?v=6"></script>
+  <script defer src="js/location.js?v=6"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
   <script defer src="js/app.js?v=5"></script>
 </body>

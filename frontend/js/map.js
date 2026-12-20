@@ -102,20 +102,39 @@
     });
   }
 
-  function getAzureMapsKey() {
-    const configKey = window.STREETSIGNAL_CONFIG?.azureMapsSubscriptionKey;
-    const legacyKey = window.AZURE_MAPS_SUBSCRIPTION_KEY;
-    const key =
-      typeof configKey === "string"
-        ? configKey.trim()
-        : typeof legacyKey === "string"
-          ? legacyKey.trim()
-          : "";
+  let mapsAuth = null; // { accessToken, expiresOn (secondi epoch), clientId }
+  let mapsAuthPromise = null;
 
-    if (!key || key === "YOUR_AZURE_MAPS_SUBSCRIPTION_KEY") {
-      return null;
+  async function fetchMapsAuth() {
+    const res = await fetch(`${window.API_BASE_URL || "/api"}/maps/token`, { cache: "no-store" });
+    if (!res.ok) {
+      throw new Error(`Token Azure Maps non disponibile (HTTP ${res.status})`);
     }
-    return key;
+    return res.json();
+  }
+
+  // Token Entra ID emesso dal backend, riusato finché mancano più di 5 minuti alla scadenza.
+  function getMapsAuth() {
+    if (mapsAuth && mapsAuth.expiresOn * 1000 - Date.now() > 5 * 60 * 1000) {
+      return Promise.resolve(mapsAuth);
+    }
+    if (!mapsAuthPromise) {
+      mapsAuthPromise = fetchMapsAuth()
+        .then((auth) => {
+          mapsAuth = auth;
+          return auth;
+        })
+        .finally(() => {
+          mapsAuthPromise = null;
+        });
+    }
+    return mapsAuthPromise;
+  }
+
+  // Header per le chiamate REST dirette ad Azure Maps (ricerca, reverse geocoding).
+  async function getAuthHeaders() {
+    const auth = await getMapsAuth();
+    return { Authorization: `Bearer ${auth.accessToken}`, "x-ms-client-id": auth.clientId };
   }
 
   function showConfigBanner(message) {
@@ -446,10 +465,12 @@
         return null;
       }
 
-      const subscriptionKey = getAzureMapsKey();
-      if (!subscriptionKey) {
+      let auth;
+      try {
+        auth = await getMapsAuth();
+      } catch {
         showConfigBanner(
-          `Inserisci la tua Azure Maps Subscription Key temporanea in <code>frontend/js/config.local.js</code> (copiando <code>frontend/js/config.example.js</code>) per visualizzare la mappa in locale.`
+          "Impossibile ottenere il token Azure Maps dal backend. Verifica che il backend sia avviato e che le variabili <code>MAPS_*</code> siano configurate."
         );
         return null;
       }
@@ -469,8 +490,14 @@
         showBuildingModels: false,
         language: "it-IT",
         authOptions: {
-          authType: "subscriptionKey",
-          subscriptionKey,
+          // Token Entra ID dal backend: l'SDK richiama getToken quando il token sta per scadere.
+          authType: "anonymous",
+          clientId: auth.clientId,
+          getToken: (resolve, reject) => {
+            getMapsAuth()
+              .then((current) => resolve(current.accessToken))
+              .catch(reject);
+          },
         },
       });
 
@@ -838,7 +865,7 @@
     setPitch,
     rotateBy,
     is3DActive: () => is3DEnabled,
-    getSubscriptionKey: getAzureMapsKey,
+    getAuthHeaders,
     resize,
   };
 })();

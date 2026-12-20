@@ -167,3 +167,56 @@ def test_real_azure_maps_access_with_entra_id():
 
     result = asyncio.run(scenario())
     assert result.get("features"), "Azure Maps non ha restituito risultati"
+
+
+def _token_client():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.routes import maps
+
+    maps._requests_by_client.clear()
+    app = FastAPI()
+    app.include_router(maps.router)
+    return TestClient(app)
+
+
+def test_token_endpoint_returns_token_without_cache(maps_env):
+    azure_maps_auth.start_azure_maps_auth()
+
+    response = _token_client().get("/maps/token")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "accessToken": "token-value",
+        "expiresOn": 9999999999,
+        "clientId": "account-client",
+    }
+    assert response.headers["cache-control"] == "no-store"
+    assert "secret-value" not in response.text
+
+
+def test_token_endpoint_unavailable_when_not_configured(monkeypatch):
+    for name in azure_maps_auth.MAPS_ENV_VARS:
+        monkeypatch.delenv(name, raising=False)
+    azure_maps_auth.start_azure_maps_auth()
+
+    response = _token_client().get("/maps/token")
+
+    assert response.status_code == 503
+    assert "token" not in response.json()
+
+
+def test_token_endpoint_rate_limited_per_client(maps_env):
+    from app.routes import maps
+
+    azure_maps_auth.start_azure_maps_auth()
+    client = _token_client()
+
+    for _ in range(maps.TOKEN_RATE_LIMIT):
+        assert client.get("/maps/token", headers={"X-Forwarded-For": "1.1.1.1"}).status_code == 200
+    limited = client.get("/maps/token", headers={"X-Forwarded-For": "1.1.1.1"})
+    assert limited.status_code == 429
+    assert limited.headers["retry-after"] == "60"
+    # Un altro client non è limitato
+    assert client.get("/maps/token", headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 200

@@ -5,11 +5,13 @@ tenant in cui risiede l'account Maps. Una sola istanza di ClientSecretCredential
 tutta la durata dell'applicazione (aperta e chiusa nel lifespan di FastAPI), così l'SDK
 riutilizza e rinnova i token dalla propria cache.
 
-Token e Client Secret non vengono mai registrati nei log né restituiti dalle API.
+Token e Client Secret non vengono mai registrati nei log. Il Client Secret non esce mai
+dal backend; il token (solo ruolo Azure Maps Data Reader) è consegnato al browser da GET /maps/token.
 """
 import logging
 import os
 
+from azure.core.credentials import AccessToken
 from azure.core.exceptions import ClientAuthenticationError
 from azure.identity.aio import ClientSecretCredential
 
@@ -70,8 +72,8 @@ async def close_azure_maps_auth() -> None:
     _account_client_id = None
 
 
-async def get_azure_maps_auth_headers() -> dict[str, str]:
-    """Header da aggiungere a ogni chiamata REST del backend verso Azure Maps."""
+async def get_azure_maps_token() -> tuple[AccessToken, str]:
+    """Access token Entra ID per Azure Maps (dalla cache dell'SDK) e client ID dell'account."""
     if _credential is None or _account_client_id is None:
         raise AzureMapsNotConfiguredError("Autenticazione Azure Maps non inizializzata.")
 
@@ -83,7 +85,13 @@ async def get_azure_maps_auth_headers() -> dict[str, str]:
         logger.error("Richiesta del token Entra ID per Azure Maps fallita (%s).", type(exc).__name__)
         raise AzureMapsAuthError("Impossibile ottenere il token Entra ID per Azure Maps.") from exc
 
+    return access_token, _account_client_id
+
+
+async def get_azure_maps_auth_headers() -> dict[str, str]:
+    """Header da aggiungere a ogni chiamata REST del backend verso Azure Maps."""
+    access_token, account_client_id = await get_azure_maps_token()
     return {
         "Authorization": f"Bearer {access_token.token}",
-        "x-ms-client-id": _account_client_id,
+        "x-ms-client-id": account_client_id,
     }

@@ -1,10 +1,11 @@
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from app.routes import events, reports
+from app.routes import events, maps, reports
 from app.core.azure_maps_auth import close_azure_maps_auth, start_azure_maps_auth
 from app.database.cosmos import connect_to_cosmos, close_cosmos, get_container
 
@@ -29,7 +30,8 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    # Origini ammesse separate da virgola (es. l'URL del frontend in produzione); default tutte
+    allow_origins=[o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "*").split(",") if o.strip()],
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -85,4 +87,5 @@ async def health_db():
 
 app.include_router(reports.router)
 app.include_router(events.router)
+app.include_router(maps.router)
 
