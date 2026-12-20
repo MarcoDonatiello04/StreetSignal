@@ -2,7 +2,8 @@ import logging
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from app.database.cosmos_operations import get_items_by_geocells, query_items
+from app.database.cosmos_operations import get_items_by_geocells, query_items, query_page
+from app.schemas.pagination import SortOrder
 from app.schemas.report import Report, ReportCreate
 from app.core.config import GEOCELL_PRECISION as DEFAULT_GEOCELL_PRECISION
 from app.core.config import TTL_BY_EVENT
@@ -70,10 +71,25 @@ def parse_active_reports(items: list[dict]) -> list[Report]:
     return [r for r in reports if r is not None and r.withdrawnAt is None]
 
 
-async def get_reports() -> list[Report]:
-    """Recupera le segnalazioni attive presenti su Cosmos DB."""
-    items = await query_items("SELECT * FROM c")
-    return parse_active_reports(items)
+async def get_reports_page(
+    *,
+    order: SortOrder = "desc",
+    limit: int = 50,
+    continuation_token: str | None = None,
+) -> tuple[list[Report], str | None]:
+    """Una pagina di segnalazioni attive ordinate per createdAt (indice di intervallo su /createdAt).
+
+    Le segnalazioni ritirate e i documenti legacy vengono scartati dopo la lettura, quindi
+    una pagina può contenere meno di `limit` elementi.
+    shortcut: filtrarle nella query richiederebbe di indicizzare /withdrawnAt; da fare se
+    i ritiri diventano frequenti.
+    """
+    items, next_token = await query_page(
+        f"SELECT * FROM c ORDER BY c.createdAt {order.upper()}",
+        max_item_count=limit,
+        continuation_token=continuation_token,
+    )
+    return parse_active_reports(items), next_token
 
 
 async def get_report_by_id(report_id: str) -> Report | None:

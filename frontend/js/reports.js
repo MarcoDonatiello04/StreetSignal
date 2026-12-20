@@ -60,19 +60,44 @@ async function submitReport(payload) {
   });
 }
 
+// shortcut: la mappa mostra tutti gli Event attivi, quindi le pagine vengono lette tutte
+// fino a questo limite; oltre, passare a un caricamento per area visibile o a "Carica altri"
+const MAX_LIST_PAGES = 10;
+
 /**
- * Recupera la lista delle segnalazioni dal backend StreetSignal.
+ * Legge una lista paginata ({items, continuationToken}) seguendo il continuation token.
+ * @param {string} path
+ * @param {URLSearchParams} params
  * @returns {Promise<Array<object>>}
  */
-async function fetchReports() {
-  return requestJson("/reports", {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
+async function fetchAllPages(path, params) {
+  const items = [];
+  let token = null;
+  for (let page = 0; page < MAX_LIST_PAGES; page += 1) {
+    const pageParams = new URLSearchParams(params);
+    pageParams.set("limit", "100");
+    if (token) pageParams.set("continuationToken", token);
+    const result = await requestJson(`${path}?${pageParams.toString()}`, {
+      method: "GET",
+      headers: { Accept: "application/json" },
+    });
+    items.push(...result.items);
+    token = result.continuationToken;
+    if (!token) break;
+  }
+  return items;
 }
 
 /**
- * Recupera gli Event aggregati (un marker ciascuno), con filtri opzionali.
+ * Recupera le segnalazioni attive, dalla più recente.
+ * @returns {Promise<Array<object>>}
+ */
+async function fetchReports() {
+  return fetchAllPages("/reports", new URLSearchParams());
+}
+
+/**
+ * Recupera gli Event aggregati (un marker ciascuno), dal più recente, con filtri opzionali.
  * @param {{eventType?: string, status?: string}} [filters]
  * @returns {Promise<Array<object>>}
  */
@@ -80,11 +105,7 @@ async function fetchEvents(filters = {}) {
   const params = new URLSearchParams();
   if (filters.eventType) params.set("eventType", filters.eventType);
   if (filters.status) params.set("status", filters.status);
-  const query = params.toString();
-  return requestJson(`/events${query ? `?${query}` : ""}`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-  });
+  return fetchAllPages("/events", params);
 }
 
 /**

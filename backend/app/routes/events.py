@@ -1,12 +1,20 @@
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.database.cosmos_operations import InvalidContinuationTokenError
 from app.schemas.event import EventResponse
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_CONTINUATION_TOKEN_LENGTH,
+    MAX_PAGE_SIZE,
+    Page,
+    SortOrder,
+)
 from app.schemas.report import EventType, Report
 from app.services.events_service import (
     EventStatus,
     get_event_by_id,
     get_event_reports,
-    get_events,
+    get_events_page,
     get_nearby_events,
 )
 
@@ -20,17 +28,34 @@ def _server_error(detail: str) -> HTTPException:
     return HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail)
 
 
-@router.get("", response_model=list[EventResponse])
+@router.get("", response_model=Page[EventResponse])
 async def list_events(
     eventType: EventType | None = None,
     event_status: EventStatus | None = Query(default=None, alias="status"),
+    order: SortOrder = Query(default="desc", description="Ordine per lastReportedAt"),
+    limit: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    continuationToken: str | None = Query(default=None, max_length=MAX_CONTINUATION_TOKEN_LENGTH),
 ):
-    """Elenco degli Event (un marker ciascuno), filtrabile per tipologia e stato."""
+    """Una pagina di Event (un marker ciascuno), filtrabile per tipologia e stato.
+
+    Per la pagina successiva ripetere la richiesta con gli stessi filtri e il continuationToken
+    ricevuto; quando è null non ci sono altre pagine.
+    """
     try:
-        events = await get_events(event_type=eventType, status=event_status)
+        events, next_token = await get_events_page(
+            event_type=eventType,
+            status=event_status,
+            order=order,
+            limit=limit,
+            continuation_token=continuationToken,
+        )
+    except InvalidContinuationTokenError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="continuationToken non valido")
     except Exception:
         raise _server_error("Errore durante il recupero degli eventi da Cosmos DB")
-    return [EventResponse.from_event(e) for e in events]
+    return Page[EventResponse](
+        items=[EventResponse.from_event(e) for e in events], continuationToken=next_token
+    )
 
 
 @router.get("/nearby", response_model=list[EventResponse])

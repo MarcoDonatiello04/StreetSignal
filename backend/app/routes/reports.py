@@ -1,5 +1,13 @@
 from fastapi import APIRouter, Header, HTTPException, Query, status
 
+from app.database.cosmos_operations import InvalidContinuationTokenError
+from app.schemas.pagination import (
+    DEFAULT_PAGE_SIZE,
+    MAX_CONTINUATION_TOKEN_LENGTH,
+    MAX_PAGE_SIZE,
+    Page,
+    SortOrder,
+)
 from app.schemas.report import USER_ID_MAX_LENGTH, USER_ID_PATTERN, Report, ReportCreate
 from app.services.event_association_service import (
     ReportNotFoundError,
@@ -10,7 +18,7 @@ from app.services.event_association_service import (
 from app.services.reports_service import (
     get_nearby_reports,
     get_report_by_id,
-    get_reports,
+    get_reports_page,
 )
 
 router = APIRouter(
@@ -70,16 +78,25 @@ async def withdraw(
         )
 
 
-@router.get("", response_model=list[Report])
-async def list_reports():
-    """Restituisce l'elenco completo delle segnalazioni salvate su Cosmos DB."""
+@router.get("", response_model=Page[Report])
+async def list_reports(
+    order: SortOrder = Query(default="desc", description="Ordine per createdAt"),
+    limit: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
+    continuationToken: str | None = Query(default=None, max_length=MAX_CONTINUATION_TOKEN_LENGTH),
+):
+    """Una pagina di segnalazioni attive, dalla più recente (desc) o dalla meno recente (asc)."""
     try:
-        return await get_reports()
+        reports, next_token = await get_reports_page(
+            order=order, limit=limit, continuation_token=continuationToken
+        )
+    except InvalidContinuationTokenError:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="continuationToken non valido")
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il recupero dei report da Cosmos DB"
         )
+    return Page[Report](items=reports, continuationToken=next_token)
 
 
 @router.get("/nearby", response_model=list[Report])

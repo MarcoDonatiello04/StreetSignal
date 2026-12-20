@@ -9,5 +9,20 @@
   ],
   "excludedPaths": [
     { "path": "/*" }
+  ],
+  "compositeIndexes": [
+    [
+      { "path": "/eventType", "order": "ascending" },
+      { "path": "/lastReportedAt", "order": "ascending" }
+    ],
+    [
+      { "path": "/status", "order": "ascending" },
+      { "path": "/lastReportedAt", "order": "ascending" }
+    ],
+    [
+      { "path": "/eventType", "order": "ascending" },
+      { "path": "/status", "order": "ascending" },
+      { "path": "/lastReportedAt", "order": "ascending" }
+    ]
   ]
 }
