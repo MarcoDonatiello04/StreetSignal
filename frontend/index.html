@@ -5,163 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StreetSignal — Mappa Segnalazioni Stradali</title>
   <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-  <link rel="stylesheet" href="css/style.css?v=8">
+  <link rel="stylesheet" href="css/style.css?v=9">
 </head>
 <body>
   <div class="app-shell">
-    <aside id="sidebar" class="sidebar" aria-label="Pannello segnalazioni StreetSignal">
-      <header class="sidebar-header">
-        <div class="brand">
-          <div class="brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"></path>
-              <circle cx="12" cy="11" r="2.2"></circle>
-            </svg>
-          </div>
-          <div>
-            <h1 id="page-title">StreetSignal</h1>
-            <p class="subtitle">Segnalazioni stradali in tempo reale</p>
-          </div>
-        </div>
-        <button
-          type="button"
-          id="sidebar-toggle"
-          class="icon-btn"
-          aria-expanded="true"
-          aria-controls="sidebar-body"
-          title="Comprimi o espandi pannello"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="15 18 9 12 15 6"></polyline>
-          </svg>
-        </button>
-      </header>
-
-      <div id="sidebar-body" class="sidebar-body">
-        <nav class="sidebar-tabs" role="tablist" aria-label="Sezioni StreetSignal">
-          <button
-            type="button"
-            id="tab-btn-reports"
-            class="tab-btn is-active"
-            role="tab"
-            aria-selected="true"
-            aria-controls="tab-panel-reports"
-            data-tab="reports"
-          >
-            Eventi <span id="reports-count" class="tab-count">0</span>
-          </button>
-          <button
-            type="button"
-            id="tab-btn-nearby"
-            class="tab-btn"
-            role="tab"
-            aria-selected="false"
-            aria-controls="tab-panel-nearby"
-            data-tab="nearby"
-          >
-            Vicinanze
-          </button>
-        </nav>
-
-        <div class="sidebar-scroll">
-          <!-- TAB 1: Segnalazioni recenti -->
-          <section
-            id="tab-panel-reports"
-            class="tab-panel is-active"
-            role="tabpanel"
-            aria-labelledby="tab-btn-reports"
-          >
-            <div class="panel-header">
-              <div>
-                <h2 id="reports-heading">Eventi recenti</h2>
-                <p class="subtitle">Seleziona una voce per centrarla sulla mappa</p>
-              </div>
-              <button type="button" id="refresh-reports-btn" class="btn-secondary">
-                Aggiorna
-              </button>
-            </div>
-
-            <div class="severity-filters" role="group" aria-label="Filtra per gravità">
-              <button type="button" class="filter-chip is-active" data-severity-filter="all">Tutte</button>
-              <button type="button" class="filter-chip filter-high" data-severity-filter="high">Alta</button>
-              <button type="button" class="filter-chip filter-medium" data-severity-filter="medium">Media</button>
-              <button type="button" class="filter-chip filter-low" data-severity-filter="low">Bassa</button>
-            </div>
-
-            <div id="reports-status" class="status" role="status" aria-live="polite" hidden></div>
-            <div id="reports-list" class="reports-list"></div>
-          </section>
-
-          <!-- TAB 2: Segnalazioni nelle vicinanze -->
-          <section
-            id="tab-panel-nearby"
-            class="tab-panel"
-            role="tabpanel"
-            aria-labelledby="tab-btn-nearby"
-            hidden
-          >
-            <div class="panel-header">
-              <div>
-                <h2 id="nearby-heading">Eventi nelle vicinanze</h2>
-                <p class="subtitle">Scegli da dove cercare e la distanza</p>
-              </div>
-            </div>
-
-            <form id="nearby-form" class="nearby-form" novalidate>
-              <div class="nearby-quick">
-                <button type="button" id="nearby-geo-btn" class="nearby-quick-btn">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                    <circle cx="12" cy="12" r="3"></circle>
-                    <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
-                  </svg>
-                  <span>Vicino a me</span>
-                </button>
-                <button type="button" id="nearby-map-center-btn" class="nearby-quick-btn">
-                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"></path>
-                    <circle cx="12" cy="11" r="2.2"></circle>
-                  </svg>
-                  <span>Centro mappa</span>
-                </button>
-              </div>
-
-              <div class="radius-picker" role="group" aria-labelledby="radius-label">
-                <span id="radius-label" class="radius-label">Raggio</span>
-                <button type="button" class="filter-chip" data-radius="250">250 m</button>
-                <button type="button" class="filter-chip" data-radius="500">500 m</button>
-                <button type="button" class="filter-chip is-active" data-radius="1000">1 km</button>
-                <button type="button" class="filter-chip" data-radius="2000">2 km</button>
-                <button type="button" class="filter-chip" data-radius="5000">5 km</button>
-              </div>
-
-              <details id="nearby-manual" class="nearby-manual">
-                <summary>Coordinate manuali</summary>
-                <div class="field-row">
-                  <div class="field">
-                    <label for="nearby-latitude">Latitudine</label>
-                    <input id="nearby-latitude" name="nearbyLatitude" type="number" step="any" min="-90" max="90" required placeholder="es. 40.8518">
-                  </div>
-                  <div class="field">
-                    <label for="nearby-longitude">Longitudine</label>
-                    <input id="nearby-longitude" name="nearbyLongitude" type="number" step="any" min="-180" max="180" required placeholder="es. 14.2681">
-                  </div>
-                  <div class="field">
-                    <label for="nearby-radius">Raggio (m)</label>
-                    <input id="nearby-radius" name="nearbyRadius" type="number" min="1" max="5000" step="1" value="1000" required>
-                  </div>
-                </div>
-                <button type="submit" id="nearby-submit-btn" class="btn-primary">Cerca nelle vicinanze</button>
-              </details>
-
-              <div id="nearby-status" class="status" role="status" aria-live="polite" hidden></div>
-            </form>
-
-            <div id="nearby-list" class="reports-list"></div>
-          </section>
-
-        </div>
-      </div>
-    </aside>
 
     <main class="map-stage" aria-label="Mappa interattiva Azure Maps">
       <div id="azure-map" class="azure-map"></div>
@@ -170,20 +17,16 @@
       <div class="map-top-bar" role="region" aria-label="Barra di ricerca e controlli mappa">
         <glass-element class="top-glass" auto-size radius="22" blur="4" strength="40" depth="8" background-color="rgba(255, 255, 255, 0.55)">
           <div class="glass-toolbar">
-          <button
-            type="button"
-            id="mobile-sidebar-open"
-            class="mobile-fab"
-            aria-controls="sidebar"
-            hidden
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="3" y1="6" x2="21" y2="6"></line>
-              <line x1="3" y1="12" x2="21" y2="12"></line>
-              <line x1="3" y1="18" x2="21" y2="18"></line>
-            </svg>
-            <span>Pannello</span>
-          </button>
+            <button type="button" id="mobile-sidebar-open" class="toolbar-events-btn" aria-controls="sidebar" aria-expanded="true" aria-label="Eventi">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <circle cx="3.5" cy="6" r="1"></circle>
+                <circle cx="3.5" cy="12" r="1"></circle>
+                <circle cx="3.5" cy="18" r="1"></circle>
+              </svg>
+            </button>
 
           <div class="gmaps-search-box" id="top-search-box">
             <span class="gmaps-search-icon" aria-hidden="true">
@@ -340,6 +183,157 @@
         <span class="legend-item"><span class="legend-dot dot-low"></span>Bassa</span>
       </div>
 
+      <!-- Eventi e Vicinanze: pannello dal basso, all'avvio ridotto alla sola intestazione -->
+      <section id="sidebar" class="bottom-sheet browse-sheet is-collapsed" aria-label="Eventi e ricerca nelle vicinanze">
+        <button type="button" class="sheet-handle" aria-label="Riduci o espandi il pannello" aria-expanded="false">
+          <span aria-hidden="true"></span>
+        </button>
+        <div class="sheet-header">
+          <div class="brand">
+            <div class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"></path>
+                <circle cx="12" cy="11" r="2.2"></circle>
+              </svg>
+            </div>
+            <div>
+              <h1 id="page-title">StreetSignal</h1>
+              <p id="browse-summary" class="subtitle">Segnalazioni stradali in tempo reale</p>
+            </div>
+          </div>
+          <button type="button" id="sidebar-toggle" class="icon-btn" aria-label="Chiudi">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div id="sidebar-body" class="sidebar-body">
+          <nav class="sidebar-tabs" role="tablist" aria-label="Sezioni StreetSignal">
+            <button
+              type="button"
+              id="tab-btn-reports"
+              class="tab-btn is-active"
+              role="tab"
+              aria-selected="true"
+              aria-controls="tab-panel-reports"
+              data-tab="reports"
+            >
+              Eventi <span id="reports-count" class="tab-count">0</span>
+            </button>
+            <button
+              type="button"
+              id="tab-btn-nearby"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              aria-controls="tab-panel-nearby"
+              data-tab="nearby"
+            >
+              Vicinanze
+            </button>
+          </nav>
+
+          <div class="sidebar-scroll">
+            <!-- TAB 1: Segnalazioni recenti -->
+            <section
+              id="tab-panel-reports"
+              class="tab-panel is-active"
+              role="tabpanel"
+              aria-labelledby="tab-btn-reports"
+            >
+              <div class="panel-header">
+                <div>
+                  <h2 id="reports-heading">Eventi recenti</h2>
+                  <p class="subtitle">Seleziona una voce per centrarla sulla mappa</p>
+                </div>
+                <button type="button" id="refresh-reports-btn" class="btn-secondary">
+                  Aggiorna
+                </button>
+              </div>
+
+              <div class="severity-filters" role="group" aria-label="Filtra per gravità">
+                <button type="button" class="filter-chip is-active" data-severity-filter="all">Tutte</button>
+                <button type="button" class="filter-chip filter-high" data-severity-filter="high">Alta</button>
+                <button type="button" class="filter-chip filter-medium" data-severity-filter="medium">Media</button>
+                <button type="button" class="filter-chip filter-low" data-severity-filter="low">Bassa</button>
+              </div>
+
+              <div id="reports-status" class="status" role="status" aria-live="polite" hidden></div>
+              <div id="reports-list" class="reports-list"></div>
+            </section>
+
+            <!-- TAB 2: Segnalazioni nelle vicinanze -->
+            <section
+              id="tab-panel-nearby"
+              class="tab-panel"
+              role="tabpanel"
+              aria-labelledby="tab-btn-nearby"
+              hidden
+            >
+              <div class="panel-header">
+                <div>
+                  <h2 id="nearby-heading">Eventi nelle vicinanze</h2>
+                  <p class="subtitle">Scegli da dove cercare e la distanza</p>
+                </div>
+              </div>
+
+              <form id="nearby-form" class="nearby-form" novalidate>
+                <div class="nearby-quick">
+                  <button type="button" id="nearby-geo-btn" class="nearby-quick-btn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="3"></circle>
+                      <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+                    </svg>
+                    <span>Vicino a me</span>
+                  </button>
+                  <button type="button" id="nearby-map-center-btn" class="nearby-quick-btn">
+                    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M12 21s-6-5.33-6-10a6 6 0 1 1 12 0c0 4.67-6 10-6 10z"></path>
+                      <circle cx="12" cy="11" r="2.2"></circle>
+                    </svg>
+                    <span>Centro mappa</span>
+                  </button>
+                </div>
+
+                <div class="radius-picker" role="group" aria-labelledby="radius-label">
+                  <span id="radius-label" class="radius-label">Raggio</span>
+                  <button type="button" class="filter-chip" data-radius="250">250 m</button>
+                  <button type="button" class="filter-chip" data-radius="500">500 m</button>
+                  <button type="button" class="filter-chip is-active" data-radius="1000">1 km</button>
+                  <button type="button" class="filter-chip" data-radius="2000">2 km</button>
+                  <button type="button" class="filter-chip" data-radius="5000">5 km</button>
+                </div>
+
+                <details id="nearby-manual" class="nearby-manual">
+                  <summary>Coordinate manuali</summary>
+                  <div class="field-row">
+                    <div class="field">
+                      <label for="nearby-latitude">Latitudine</label>
+                      <input id="nearby-latitude" name="nearbyLatitude" type="number" step="any" min="-90" max="90" required placeholder="es. 40.8518">
+                    </div>
+                    <div class="field">
+                      <label for="nearby-longitude">Longitudine</label>
+                      <input id="nearby-longitude" name="nearbyLongitude" type="number" step="any" min="-180" max="180" required placeholder="es. 14.2681">
+                    </div>
+                    <div class="field">
+                      <label for="nearby-radius">Raggio (m)</label>
+                      <input id="nearby-radius" name="nearbyRadius" type="number" min="1" max="5000" step="1" value="1000" required>
+                    </div>
+                  </div>
+                  <button type="submit" id="nearby-submit-btn" class="btn-primary">Cerca nelle vicinanze</button>
+                </details>
+
+                <div id="nearby-status" class="status" role="status" aria-live="polite" hidden></div>
+              </form>
+
+              <div id="nearby-list" class="reports-list"></div>
+            </section>
+
+          </div>
+        </div>
+      </section>
+
       <!-- Nuova segnalazione: pannello che sale dal basso (non modale: la mappa resta cliccabile) -->
       <section
         id="new-report-sheet"
@@ -348,7 +342,7 @@
         aria-labelledby="new-report-title"
         hidden
       >
-        <button type="button" id="sheet-handle" class="sheet-handle" aria-label="Riduci o espandi il pannello" aria-expanded="true">
+        <button type="button" class="sheet-handle" aria-label="Riduci o espandi il pannello" aria-expanded="true">
           <span aria-hidden="true"></span>
         </button>
         <div class="sheet-header">
@@ -518,6 +512,6 @@
   <script defer src="js/map.js?v=6"></script>
   <script defer src="js/location.js?v=6"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
-  <script defer src="js/app.js?v=8"></script>
+  <script defer src="js/app.js?v=9"></script>
 </body>
 </html>

@@ -50,51 +50,6 @@ body {
   overflow: hidden;
 }
 
-/* --- Sidebar --- */
-.sidebar {
-  width: 400px;
-  max-width: 100%;
-  height: 100%;
-  background: var(--surface);
-  border-right: 1px solid var(--border);
-  box-shadow: var(--shadow-md);
-  display: flex;
-  flex-direction: column;
-  z-index: 20;
-  transition: width 0.22s ease, transform 0.22s ease;
-  flex-shrink: 0;
-}
-
-.sidebar.is-collapsed {
-  width: 68px;
-}
-
-.sidebar.is-collapsed .brand > div:last-child,
-.sidebar.is-collapsed .sidebar-body {
-  display: none;
-}
-
-.sidebar.is-collapsed .sidebar-header {
-  justify-content: center;
-  padding: 1rem 0.75rem;
-  flex-direction: column;
-  gap: 0.75rem;
-}
-
-.sidebar.is-collapsed #sidebar-toggle svg {
-  transform: rotate(180deg);
-}
-
-.sidebar-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 1rem 1.25rem;
-  border-bottom: 1px solid var(--border);
-  background: var(--surface);
-}
-
 .brand {
   display: flex;
   align-items: center;
@@ -115,7 +70,7 @@ body {
   box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
 }
 
-.sidebar-header h1 {
+.brand h1 {
   margin: 0;
   font-size: 1.15rem;
   font-weight: 700;
@@ -160,7 +115,7 @@ body {
 /* --- Tabs --- */
 .sidebar-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.35rem;
   padding: 0.65rem 1rem;
   background: var(--surface-muted);
@@ -1266,48 +1221,9 @@ button:disabled {
   }
 }
 
-.mobile-fab {
-  flex-shrink: 0;
-  padding: 0.55rem 0.85rem;
-  border-radius: 999px;
-  border: 1px solid rgba(203, 213, 225, 0.9);
-  background: rgba(255, 255, 255, 0.96);
-  color: var(--text);
-  font-size: 0.84rem;
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-}
 
 /* --- Responsive Mobile --- */
 @media (max-width: 860px) {
-  .sidebar {
-    position: fixed;
-    top: 0;
-    left: 0;
-    width: min(380px, 92vw);
-    height: 100dvh;
-    transform: translateX(0);
-  }
-
-  .sidebar.is-collapsed {
-    width: min(380px, 92vw);
-    transform: translateX(-105%);
-  }
-
-  .sidebar.is-collapsed .brand > div:last-child,
-  .sidebar.is-collapsed .sidebar-body {
-    display: flex;
-  }
-
-  .mobile-fab {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.4rem;
-  }
-
-  .mobile-fab[hidden] {
-    display: none;
-  }
 
   .map-top-bar {
     top: 0.75rem;
@@ -1324,7 +1240,6 @@ button:disabled {
     height: 42px;
   }
 
-  .glass-toolbar .mobile-fab span,
   .new-report-btn span {
     display: none;
   }
@@ -1392,7 +1307,7 @@ button:disabled {
 
 /* Ridotto: resta solo l'intestazione, la mappa torna visibile per scegliere il punto */
 .bottom-sheet.is-collapsed {
-  max-height: 7.5rem;
+  max-height: 6.4rem;
 }
 
 .bottom-sheet.is-collapsed .sheet-body {
@@ -1447,4 +1362,43 @@ button:disabled {
 .sheet-body {
   overflow-y: auto;
   padding: 0 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+}
+
+/* Pannello Eventi/Vicinanze dal basso */
+.browse-sheet .sidebar-body {
+  flex: 1;
+  min-height: 0;
+}
+
+.browse-sheet .sidebar-tabs {
+  border-top: 1px solid var(--border);
+}
+
+.bottom-sheet.is-collapsed .sidebar-body {
+  visibility: hidden;
+}
+
+.toolbar-events-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--text);
+}
+
+.toolbar-events-btn[aria-expanded="true"] {
+  background: var(--text);
+  color: #ffffff;
+}
+
+/* Su mappe strette legenda e controlli 3D finirebbero sotto il pannello aperto */
+@container (max-width: 1000px) {
+  .map-stage:has(.bottom-sheet:not([hidden])) .map-legend,
+  .map-stage:has(.bottom-sheet:not([hidden])) .map-3d-controls {
+    display: none;
+  }
 }

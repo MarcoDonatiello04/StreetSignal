@@ -37,7 +37,6 @@ const tabPanels = {
 };
 const newReportSheet = document.getElementById("new-report-sheet");
 const newReportOpenBtn = document.getElementById("new-report-open");
-const sheetHandleBtn = document.getElementById("sheet-handle");
 const sheetCloseBtn = document.getElementById("sheet-close");
 const severityFilterChips = document.querySelectorAll(".filter-chip[data-severity-filter]");
 const styleButtons = document.querySelectorAll(".style-btn[data-style]");
@@ -184,6 +183,10 @@ function updateReportsView(forceRender = false) {
   if (reportsCountBadge) {
     reportsCountBadge.textContent = String(allReports.length);
   }
+  // Visibile anche a pannello ridotto
+  const confirmedCount = allReports.filter((r) => r.status === "confirmed").length;
+  document.getElementById("browse-summary").textContent =
+    `${allReports.length} ${allReports.length === 1 ? "evento attivo" : "eventi attivi"} · ${confirmedCount} confermati`;
 
   if (forceRender || nextSignature !== lastRenderedSignature) {
     lastRenderedSignature = nextSignature;
@@ -212,10 +215,8 @@ function selectReportOnMap(report, cardElement) {
   if (window.StreetSignalMap) {
     window.StreetSignalMap.focusReport(report);
   }
-  // Sul telefono il pannello copre la mappa: lo chiude per mostrare l'evento scelto
-  if (isPhoneLayout()) {
-    setSidebarCollapsed(true);
-  }
+  // Il pannello si riduce per lasciare vedere l'evento sulla mappa
+  setSheetCollapsed(sidebar, true);
 }
 
 function formatDistance(meters) {
@@ -430,50 +431,48 @@ tabButtons.forEach((btn) => {
   btn.addEventListener("click", () => switchTab(btn.dataset.tab));
 });
 
-function isPhoneLayout() {
-  return window.matchMedia("(max-width: 860px)").matches;
+/* --- Pannelli dal basso: Eventi/Vicinanze (#sidebar) e Nuova segnalazione ---
+   Uno solo aperto alla volta; la maniglia li riduce alla sola intestazione. */
+function setSheetCollapsed(sheet, collapsed) {
+  sheet.classList.toggle("is-collapsed", collapsed);
+  sheet.querySelector(".sheet-handle").setAttribute("aria-expanded", String(!collapsed));
 }
 
-function setSidebarCollapsed(collapsed) {
-  // Sul telefono pannello laterale e nuova segnalazione si sovrapporrebbero: uno alla volta
-  if (!collapsed && isPhoneLayout() && isNewReportSheetOpen()) {
-    closeNewReportSheet({ restoreFocus: false });
-  }
-  sidebar.classList.toggle("is-collapsed", collapsed);
-  sidebarToggleBtn.setAttribute("aria-expanded", String(!collapsed));
-  if (mobileSidebarOpenBtn) {
-    mobileSidebarOpenBtn.hidden = !collapsed;
-  }
-  setTimeout(() => {
-    if (window.StreetSignalMap) {
-      window.StreetSignalMap.resize();
-    }
-  }, 240);
-}
-
-sidebarToggleBtn.addEventListener("click", () => {
-  const isCollapsed = sidebar.classList.contains("is-collapsed");
-  setSidebarCollapsed(!isCollapsed);
+document.querySelectorAll(".bottom-sheet .sheet-handle").forEach((handle) => {
+  const sheet = handle.closest(".bottom-sheet");
+  handle.addEventListener("click", () => setSheetCollapsed(sheet, !sheet.classList.contains("is-collapsed")));
 });
 
-/* --- Pannello "Nuova segnalazione" dal basso --- */
+function isBrowseSheetOpen() {
+  return !sidebar.hidden;
+}
+
+function openBrowseSheet() {
+  if (isNewReportSheetOpen()) closeNewReportSheet({ restoreFocus: false });
+  sidebar.hidden = false;
+  setSheetCollapsed(sidebar, false);
+  mobileSidebarOpenBtn.setAttribute("aria-expanded", "true");
+}
+
+function closeBrowseSheet() {
+  sidebar.hidden = true;
+  mobileSidebarOpenBtn.setAttribute("aria-expanded", "false");
+}
+
+mobileSidebarOpenBtn.addEventListener("click", () =>
+  isBrowseSheetOpen() && !sidebar.classList.contains("is-collapsed") ? closeBrowseSheet() : openBrowseSheet()
+);
+sidebarToggleBtn.addEventListener("click", closeBrowseSheet);
+
 function isNewReportSheetOpen() {
   return !newReportSheet.hidden;
 }
 
-function setSheetCollapsed(collapsed) {
-  newReportSheet.classList.toggle("is-collapsed", collapsed);
-  sheetHandleBtn.setAttribute("aria-expanded", String(!collapsed));
-}
-
 function openNewReportSheet() {
+  closeBrowseSheet();
   newReportSheet.hidden = false;
-  setSheetCollapsed(false);
+  setSheetCollapsed(newReportSheet, false);
   newReportOpenBtn.setAttribute("aria-expanded", "true");
-  // Sul telefono il pannello laterale coprirebbe la mappa su cui si sceglie il punto
-  if (isPhoneLayout()) {
-    setSidebarCollapsed(true);
-  }
   eventTypeSelect.focus();
 }
 
@@ -487,18 +486,11 @@ newReportOpenBtn.addEventListener("click", () =>
   isNewReportSheetOpen() ? closeNewReportSheet() : openNewReportSheet()
 );
 sheetCloseBtn.addEventListener("click", () => closeNewReportSheet());
-sheetHandleBtn.addEventListener("click", () =>
-  setSheetCollapsed(!newReportSheet.classList.contains("is-collapsed"))
-);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && isNewReportSheetOpen()) closeNewReportSheet();
+  if (event.key !== "Escape") return;
+  if (isNewReportSheetOpen()) closeNewReportSheet();
+  else if (isBrowseSheetOpen()) closeBrowseSheet();
 });
-
-if (mobileSidebarOpenBtn) {
-  mobileSidebarOpenBtn.addEventListener("click", () => {
-    setSidebarCollapsed(false);
-  });
-}
 
 /* --- Severity Filter Chips --- */
 severityFilterChips.forEach((chip) => {
