@@ -103,7 +103,8 @@ async def _register_participant(event_id: str, user_id: str, now: datetime, ttl:
                 container_name="participants",
             )
         except Exception:
-            logger.warning("Aggiornamento partecipante %s/%s non riuscito", event_id, user_id)
+            # userId è un identificativo personale: non va nei log
+            logger.warning("Aggiornamento di un partecipante dell'Event %s non riuscito", event_id)
         return False
 
 

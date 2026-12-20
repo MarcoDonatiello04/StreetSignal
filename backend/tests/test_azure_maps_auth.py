@@ -115,15 +115,18 @@ def _run_against_fake_maps(monkeypatch, status, body=None):
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
         monkeypatch.setattr(maps_service, "AZURE_MAPS_BASE_URL", f"http://127.0.0.1:{port}")
+        maps_service.start_maps_session()
         try:
             return await maps_service.geocode_address("Napoli")
         finally:
+            await maps_service.close_maps_session()
             await runner.cleanup()
 
     return received, scenario
 
 
 def test_rest_call_sends_bearer_and_client_id(maps_env, monkeypatch, caplog):
+    caplog.set_level("INFO")
     azure_maps_auth.start_azure_maps_auth()
     received, scenario = _run_against_fake_maps(monkeypatch, 200, {"features": []})
 
@@ -133,6 +136,9 @@ def test_rest_call_sends_bearer_and_client_id(maps_env, monkeypatch, caplog):
     assert "subscription-key" not in received["query"]
     assert received["query"]["api-version"] == maps_service.GEOCODING_API_VERSION
     assert "token-value" not in caplog.text
+    app_logs = " ".join(r.getMessage() for r in caplog.records if r.name.startswith("app."))
+    assert "Napoli" not in app_logs  # il server finto registra la query nel suo access log
+    assert "[Azure Maps] GET /geocode | stato: 200" in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -160,9 +166,11 @@ def test_real_azure_maps_access_with_entra_id():
     assert azure_maps_auth.start_azure_maps_auth(), "Variabili MAPS_* non impostate"
 
     async def scenario():
+        maps_service.start_maps_session()
         try:
             return await maps_service.geocode_address("Piazza del Plebiscito, Napoli")
         finally:
+            await maps_service.close_maps_session()
             await azure_maps_auth.close_azure_maps_auth()
 
     result = asyncio.run(scenario())
@@ -220,3 +228,18 @@ def test_token_endpoint_rate_limited_per_client(maps_env):
     assert limited.headers["retry-after"] == "60"
     # Un altro client non è limitato
     assert client.get("/maps/token", headers={"X-Forwarded-For": "2.2.2.2"}).status_code == 200
+
+
+def test_health_maps_reports_token_state(maps_env, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app import main
+
+    client = TestClient(main.app)  # senza "with": il lifespan (Cosmos) non parte
+    assert client.get("/health/maps").status_code == 503
+
+    azure_maps_auth.start_azure_maps_auth()
+    assert client.get("/health/maps").status_code == 200
+
+    FakeCredential.instances[0].fail = True
+    assert client.get("/health/maps").status_code == 503

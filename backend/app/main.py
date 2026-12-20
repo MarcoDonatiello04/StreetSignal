@@ -6,18 +6,26 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.routes import events, maps, reports
-from app.core.azure_maps_auth import close_azure_maps_auth, start_azure_maps_auth
-from app.database.cosmos import connect_to_cosmos, close_cosmos, get_container
+from app.core.azure_maps_auth import (
+    AzureMapsAuthError,
+    close_azure_maps_auth,
+    get_azure_maps_token,
+    start_azure_maps_auth,
+)
+from app.database.cosmos import CONTAINER_NAMES, connect_to_cosmos, close_cosmos, get_container
+from app.services.maps_service import close_maps_session, start_maps_session
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     start_azure_maps_auth()
+    start_maps_session()
     try:
         await connect_to_cosmos()
         yield
         await close_cosmos()
     finally:
+        await close_maps_session()
         await close_azure_maps_auth()
 
 
@@ -55,10 +63,11 @@ def liveness():
 
 
 async def _check_database() -> JSONResponse | None:
-    """Verifica la connessione a Cosmos DB e restituisce 503 in caso di errore."""
+    """Verifica che i container usati dall'app (Reports, Events, EventParticipants) siano
+    raggiungibili e restituisce 503 in caso di errore."""
     try:
-        container = get_container()
-        await container.read()
+        for name in CONTAINER_NAMES:
+            await get_container(name).read()
     except Exception:
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -83,6 +92,20 @@ async def health_db():
     if error_response is not None:
         return error_response
     return {"status": "Database connection is healthy"}
+
+
+# Diagnostica di Azure Maps: verifica che il backend ottenga il token Entra ID. Non è una
+# probe: Azure Maps è una dipendenza esterna non critica e non deve togliere la replica dal traffico.
+@app.get("/health/maps")
+async def health_maps():
+    try:
+        await get_azure_maps_token()
+    except AzureMapsAuthError:
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"status": "Azure Maps authentication is unavailable"}
+        )
+    return {"status": "Azure Maps authentication is healthy"}
 
 
 app.include_router(reports.router)
