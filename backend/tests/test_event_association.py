@@ -596,3 +596,92 @@ def test_full_scenario_stays_consistent(db):
     withdraw(ids[1].id, "u1")
     assert len(db.events()) == 4
     assert_consistent(db)
+
+
+# --- Scadenza e prolungamento della validità ------------------------------------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+
+ACCIDENT_TTL = timedelta(hours=2)
+
+
+def backdate(db, report_id, hours):
+    """Sposta indietro nel tempo un Report e l'Event che lo contiene."""
+    [rkey] = [k for k, v in db.data["reports"].items() if v["id"] == report_id]
+    created = datetime.now(timezone.utc) - timedelta(hours=hours)
+    db.data["reports"][rkey]["createdAt"] = created.isoformat()
+    [event] = db.events()
+    stored = db.data["events"][(event["geoCell"], event["id"])]
+    stored["firstReportedAt"] = min(stored["firstReportedAt"], created.isoformat())
+    return created
+
+
+def expire(db, report_id):
+    """Cosmos non restituisce più i documenti scaduti per TTL."""
+    del db.data["reports"][next(k for k, v in db.data["reports"].items() if v["id"] == report_id)]
+
+
+def event_with_one_expired_report(db, recent_users=("u2",)):
+    """Event con un Report scaduto (u1, 3 ore fa) e Report validi di 1 ora fa.
+
+    Restituisce i Report validi e l'istante (retrodatato) della loro creazione.
+    """
+    old = submit(LAT, LON, user="u1")
+    recent = [submit(*offset(LAT, LON, north_m=5), user=u) for u in recent_users]
+    backdate(db, old.id, hours=3)
+    for r in recent:
+        created = backdate(db, r.id, hours=1)
+    [event] = db.events()
+    db.data["events"][(event["geoCell"], event["id"])]["lastReportedAt"] = created.isoformat()
+    expire(db, old.id)
+    return recent, created
+
+
+def test_event_expires_with_its_latest_report_and_new_reports_extend_it(db):
+    first = submit(LAT, LON, user="u1")
+    [event] = db.events()
+    assert datetime.fromisoformat(event["expiresAt"]) == first.createdAt + ACCIDENT_TTL
+    assert event["ttl"] == 7200
+
+    backdate(db, first.id, hours=1)
+    second = submit(*offset(LAT, LON, north_m=5), user="u2")
+    [event] = db.events()
+    # La nuova segnalazione sposta la scadenza a 2 ore da adesso
+    assert datetime.fromisoformat(event["expiresAt"]) == second.createdAt + ACCIDENT_TTL
+    assert 7190 <= event["ttl"] <= 7200
+
+
+def test_new_report_on_event_with_expired_reports_does_not_count_them(db):
+    [recent], _ = event_with_one_expired_report(db)
+    newest = submit(*offset(LAT, LON, east_m=5), user="u3")
+    [event] = db.events()
+    # Senza ricalcolo sarebbero 3 utenti (confermato) contando anche il Report scaduto di u1
+    assert sorted(event["reportIds"]) == sorted([newest.id, recent.id])
+    assert event["uniqueReporterCount"] == 2 and event["status"] == "pending"
+    assert datetime.fromisoformat(event["expiresAt"]) == newest.createdAt + ACCIDENT_TTL
+
+
+def test_reading_events_recalculates_those_with_expired_reports(db):
+    [recent], created = event_with_one_expired_report(db)
+    [event] = asyncio.run(events_service.get_events())
+    assert event.reportIds == [recent.id] and event.uniqueReporterCount == 1
+    assert event.firstReportedAt == created
+    # Il TTL del documento è il tempo rimasto fino alla scadenza (circa 1 ora), non 2 ore da adesso
+    [saved] = db.events()
+    assert 3590 <= saved["ttl"] <= 3600
+
+
+def test_reading_drops_events_without_valid_reports(db):
+    only = submit(LAT, LON)
+    backdate(db, only.id, hours=3)
+    expire(db, only.id)
+    assert asyncio.run(events_service.get_events()) == []
+    assert db.events() == []
+
+
+def test_status_filter_is_applied_after_recalculation(db):
+    event_with_one_expired_report(db, recent_users=("u2", "u3"))
+    [stored] = db.events()
+    assert stored["status"] == "confirmed"  # salvato contando anche u1, ormai scaduto
+    # Cosmos filtra sullo stato salvato; dopo il ricalcolo l'Event è pending e va escluso
+    assert asyncio.run(events_service.get_events(status="confirmed")) == []

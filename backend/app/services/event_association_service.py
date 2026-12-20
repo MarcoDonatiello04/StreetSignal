@@ -22,10 +22,12 @@ from app.services.events_service import (
     find_candidate_events,
     get_event_by_id,
     get_reports_by_event,
+    has_expired_reports,
     recalculate_event,
     update_event_with_report,
 )
-from app.services.reports_service import TTL_BY_EVENT, create_report, parse_report_item
+from app.core.config import TTL_BY_EVENT
+from app.services.reports_service import create_report, parse_report_item
 from app.utils.geohash_utils import haversine_distance_m
 
 logger = logging.getLogger(__name__)
@@ -123,8 +125,9 @@ async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime
         longitudeSum=data.location.coordinates[0],
         reportIds=[report.id],
         countedUserIds=[user_id],
-        firstReportedAt=now,
-        lastReportedAt=now,
+        # Stessi istanti del Report: la scadenza dell'Event coincide con quella del Report
+        firstReportedAt=report.createdAt,
+        lastReportedAt=report.createdAt,
         createdAt=now,
         updatedAt=now,
         ttl=ttl,
@@ -164,7 +167,11 @@ async def _attach_to_event(
         raise
 
     try:
-        await update_event_with_report(event.id, event.geoCell, report)
+        if has_expired_reports(event, now):
+            # L'Event conta Report già scaduti: ricalcolo completo (include il nuovo Report)
+            await recalculate_event(event.id, event.geoCell)
+        else:
+            await update_event_with_report(event.id, event.geoCell, report)
     except Exception:
         await _compensate((report.id, report.geoCell, "reports"), *participant_undo)
         raise

@@ -1,5 +1,6 @@
 import asyncio
 import math
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
@@ -15,8 +16,11 @@ M_PER_DEG = 111_195.0
 
 PUBLIC_FIELDS = {
     "id", "eventType", "severity", "location", "reportCount", "uniqueReporterCount",
-    "status", "lastReportedAt", "firstReportedAt", "createdAt", "updatedAt", "geoCell",
+    "status", "lastReportedAt", "firstReportedAt", "expiresAt", "createdAt", "updatedAt", "geoCell",
 }
+# Event recenti: le letture ricalcolano solo gli Event con Report già scaduti
+LAST = datetime.now(timezone.utc).replace(microsecond=0)
+FIRST = LAST - timedelta(minutes=5)
 
 
 def offset(north_m=0.0, east_m=0.0):
@@ -34,10 +38,10 @@ def make_event(event_id="e1", lat=LAT, lon=LON, users=("u1",), reports=None, eve
         "longitudeSum": lon * reports,
         "reportIds": [f"r{i}" for i in range(reports)],
         "countedUserIds": list(users),
-        "firstReportedAt": "2026-12-13T10:00:00Z",
-        "lastReportedAt": "2026-12-13T10:05:00Z",
-        "createdAt": "2026-12-13T10:00:00Z",
-        "updatedAt": "2026-12-13T10:05:00Z",
+        "firstReportedAt": FIRST,
+        "lastReportedAt": LAST,
+        "createdAt": FIRST,
+        "updatedAt": LAST,
         "ttl": 7200,
     })
 
@@ -64,7 +68,9 @@ def test_list_events_response_format_hides_internal_fields(client, monkeypatch):
     assert body["location"] == {"type": "Point", "coordinates": [LON, LAT]}
     assert body["reportCount"] == 4 and body["uniqueReporterCount"] == 3
     assert body["status"] == "confirmed"
-    assert body["lastReportedAt"].startswith("2026-12-13T10:05:00")
+    assert datetime.fromisoformat(body["lastReportedAt"]) == LAST
+    # accident vale 2 ore dall'ultima segnalazione
+    assert datetime.fromisoformat(body["expiresAt"]) == LAST + timedelta(hours=2)
     assert captured == {"event_type": "accident", "status": "confirmed"}
 
 

@@ -5,6 +5,7 @@ from uuid import uuid4
 from app.database.cosmos_operations import get_items_by_geocells, query_items
 from app.schemas.report import Report, ReportCreate
 from app.core.config import GEOCELL_PRECISION as DEFAULT_GEOCELL_PRECISION
+from app.core.config import TTL_BY_EVENT
 from app.utils.geohash_utils import (
     encode_geohash,
     get_covering_geohashes,
@@ -12,18 +13,6 @@ from app.utils.geohash_utils import (
 )
 
 logger = logging.getLogger(__name__)
-
-TTL_BY_EVENT = {
-    "free_flow": 900,
-    "slow_traffic": 1800,
-    "traffic_jam": 2700,
-    "accident": 7200,
-    "roadworks": 86400,
-    "road_closed": 21600,
-    "vehicle_stopped": 3600,
-    "weather": 1800,
-}
-
 
 def compute_geo_cell(
     longitude: float,

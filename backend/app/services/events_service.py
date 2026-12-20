@@ -1,5 +1,7 @@
+import asyncio
 import logging
-from datetime import datetime, timezone
+import math
+from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 from azure.cosmos.exceptions import (
@@ -11,6 +13,7 @@ from app.core.config import (
     EVENT_AGGREGATION_DISTANCE_M,
     EVENT_UPDATE_MAX_ATTEMPTS,
     GEOCELL_PRECISION,
+    TTL_BY_EVENT,
 )
 from app.database.cosmos_operations import (
     delete_item,
@@ -27,6 +30,28 @@ from app.services.reports_service import parse_active_reports
 from app.utils.geohash_utils import get_search_geohashes, haversine_distance_m
 
 logger = logging.getLogger(__name__)
+
+
+# --- Scadenza ---------------------------------------------------------------
+# Ogni Report vale TTL_BY_EVENT[tipo] secondi dalla creazione (TTL Cosmos sul documento).
+# Un Event vale finché vale il suo Report più recente: scade a lastReportedAt + TTL.
+# Ogni nuova segnalazione sposta lastReportedAt e quindi prolunga la validità dell'Event.
+# Il TTL del documento Event viene riscritto a ogni salvataggio come "secondi rimasti fino
+# a expiresAt", perché Cosmos fa ripartire il conteggio del TTL da ogni scrittura.
+
+
+def has_expired_reports(event: Event, now: datetime) -> bool:
+    """True se il Report più vecchio conteggiato nell'Event è già scaduto.
+
+    Tutti i Report di un Event hanno lo stesso tipo e quindi la stessa durata: il primo a
+    scadere è quello di firstReportedAt. Da quel momento contatori, posizione, severity e
+    stato includono una segnalazione non più valida e l'Event va ricalcolato.
+    """
+    return now >= event.firstReportedAt + timedelta(seconds=TTL_BY_EVENT[event.eventType])
+
+
+def _remaining_ttl(event: Event, now: datetime) -> int:
+    return max(1, math.ceil((event.expiresAt - now).total_seconds()))
 
 
 class EventUpdateConflictError(Exception):
@@ -126,7 +151,6 @@ def add_report_to_event(event: Event, report: Report, now: datetime) -> Event:
         "severity": combine_severity(event.severity, report.severity),
         "lastReportedAt": max(event.lastReportedAt, report.createdAt),
         "updatedAt": now,
-        "ttl": report.ttl,
     })
 
 
@@ -167,6 +191,8 @@ async def _update_event(event_id: str, geo_cell: str, change) -> Event | None:
             if updated is None:
                 await delete_item(event_id, geo_cell, container_name="events", etag=doc["_etag"])
                 return None
+            # Cosmos riparte da zero col TTL a ogni scrittura: lo riallinea alla scadenza reale
+            updated = updated.model_copy(update={"ttl": _remaining_ttl(updated, datetime.now(timezone.utc))})
             saved = await replace_item(
                 updated.model_dump(mode="json"), doc["_etag"], container_name="events"
             )
@@ -225,6 +251,32 @@ def _event_filters(
     return where, parameters
 
 
+async def refresh_expired(events: list[Event], status: EventStatus | None = None) -> list[Event]:
+    """Ricalcola gli Event che contano Report ormai scaduti; scarta quelli senza Report validi.
+
+    Avviene alla lettura, in modo sincrono, senza job o servizi in background.
+    shortcut: ogni lettura può scrivere qualche Event; se diventano tanti per richiesta,
+    spostare il ricalcolo in un job periodico.
+    """
+    now = datetime.now(timezone.utc)
+    stale = [e for e in events if has_expired_reports(e, now)]
+    if not stale:
+        return events
+    rebuilt = await asyncio.gather(
+        *(recalculate_event(e.id, e.geoCell) for e in stale), return_exceptions=True
+    )
+    fresh = {}
+    for event, outcome in zip(stale, rebuilt):
+        if isinstance(outcome, Exception):
+            # La lettura non deve fallire per un ricalcolo non riuscito: si riproverà alla prossima
+            logger.warning("Ricalcolo dell'Event scaduto %s non riuscito: %s", event.id, type(outcome).__name__)
+            continue
+        fresh[event.id] = outcome
+    result = [fresh.get(e.id, e) for e in events]
+    # Lo stato salvato poteva essere vecchio: il filtro va riapplicato dopo il ricalcolo
+    return [e for e in result if e is not None and (status is None or e.status == status)]
+
+
 async def get_events(
     event_type: EventType | None = None, status: EventStatus | None = None
 ) -> list[Event]:
@@ -233,7 +285,7 @@ async def get_events(
     items = await query_items(
         f"SELECT * FROM c{where}", parameters=parameters, container_name="events"
     )
-    return [Event.model_validate(item) for item in items]
+    return await refresh_expired([Event.model_validate(item) for item in items], status)
 
 
 async def get_nearby_events(
@@ -252,7 +304,7 @@ async def get_nearby_events(
         parameters=parameters,
         container_name="events",
     )
-    events = [Event.model_validate(item) for item in items]
+    events = await refresh_expired([Event.model_validate(item) for item in items], status)
     return [event for event, _ in filter_events_by_distance(events, latitude, longitude, radius)]
 
 
@@ -260,15 +312,20 @@ async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event |
     """Dettaglio di un Event: lettura puntuale se si conosce la geoCell, altrimenti query per id."""
     if geo_cell is not None:
         try:
-            return Event.model_validate(await get_item(event_id, geo_cell, container_name="events"))
+            event = Event.model_validate(await get_item(event_id, geo_cell, container_name="events"))
         except CosmosResourceNotFoundError:
             return None
-    items = await query_items(
-        "SELECT * FROM c WHERE c.id = @id",
-        parameters=[{"name": "@id", "value": event_id}],
-        container_name="events",
-    )
-    return Event.model_validate(items[0]) if items else None
+    else:
+        items = await query_items(
+            "SELECT * FROM c WHERE c.id = @id",
+            parameters=[{"name": "@id", "value": event_id}],
+            container_name="events",
+        )
+        if not items:
+            return None
+        event = Event.model_validate(items[0])
+    refreshed = await refresh_expired([event])
+    return refreshed[0] if refreshed else None
 
 
 async def get_event_reports(event_id: str) -> list[Report]:

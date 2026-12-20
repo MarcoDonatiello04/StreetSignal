@@ -1,7 +1,9 @@
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal
 
 from pydantic import BaseModel, Field, computed_field, model_validator
+
+from app.core.config import TTL_BY_EVENT
 
 from app.schemas.report import (
     USER_ID_MAX_LENGTH,
@@ -61,6 +63,13 @@ class Event(BaseModel):
                 self.latitudeSum / self.reportCount,
             )
         )
+
+    # Scadenza dell'Event: vale quanto il suo Report più recente. Una nuova segnalazione
+    # sposta lastReportedAt e quindi prolunga la validità. Derivata, mai letta da Cosmos
+    @computed_field
+    @property
+    def expiresAt(self) -> datetime:
+        return self.lastReportedAt + timedelta(seconds=TTL_BY_EVENT[self.eventType])
 
     # Derivato da reportIds: un valore letto da Cosmos viene ignorato e ricalcolato
     @computed_field
@@ -129,6 +138,7 @@ class EventResponse(BaseModel):
     status: Literal["pending", "confirmed"]
     lastReportedAt: datetime
     firstReportedAt: datetime
+    expiresAt: datetime
     createdAt: datetime
     updatedAt: datetime
     geoCell: str
