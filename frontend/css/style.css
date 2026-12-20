@@ -318,6 +318,9 @@ button:disabled {
 }
 
 .btn-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   padding: 0.45rem 0.75rem;
   border: 1px solid var(--border-strong);
   background-color: var(--surface-muted);
@@ -1544,4 +1547,126 @@ button:disabled {
 
 .event-card .status {
   margin: 0.75rem 0 0;
+}
+
+/* --- Modulo: scelte con icone --- */
+.choice-field {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.choice-field legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.choice-stack {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.choice,
+.pill {
+  position: relative;
+  cursor: pointer;
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+/* il radio resta nel DOM (tastiera, validazione) ma invisibile */
+.choice input,
+.pill input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.6rem 0.25rem 0.5rem;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.choice svg {
+  color: var(--primary);
+}
+
+.choice:has(input:checked) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.choice:has(input:checked) svg {
+  color: #ffffff;
+}
+
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.pill.sev-low::before,
+.pill.sev-medium::before,
+.pill.sev-high::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.pill.sev-low { color: #15803d; }
+.pill.sev-medium { color: #c2410c; }
+.pill.sev-high { color: #b91c1c; }
+
+.pill:has(input:checked) {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.pill.sev-low:has(input:checked) { background: #16a34a; border-color: #16a34a; }
+.pill.sev-medium:has(input:checked) { background: #f97316; border-color: #f97316; }
+.pill.sev-high:has(input:checked) { background: #dc2626; border-color: #dc2626; }
+
+.choice:has(input:focus-visible),
+.pill:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
