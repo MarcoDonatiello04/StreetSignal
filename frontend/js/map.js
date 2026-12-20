@@ -144,6 +144,56 @@
     window.dispatchEvent(new CustomEvent("streetsignal:event-open", { detail: report }));
   }
 
+  /* --- Icone degli eventi: segnaposto colorato per gravità, simbolo del tipo, spunta se confermato --- */
+  const PIN_COLORS = { high: "#dc2626", medium: "#f97316", low: "#16a34a" };
+  // Simboli 24x24 a tratto bianco, uno per tipo di evento
+  const TYPE_GLYPHS = {
+    accident: '<path d="M12 4 21 19H3Z"/><path d="M12 10v4M12 16.5v.5"/>',
+    traffic_jam: '<path d="M4 8h16M4 12h12M4 16h8"/>',
+    slow_traffic: '<path d="M4 16a8 8 0 0 1 16 0"/><path d="m12 16-4-4"/>',
+    free_flow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    roadworks: '<path d="M9.5 4h5l4.5 15H5Z"/><path d="M7.7 12h8.6M6.6 16h10.8"/>',
+    road_closed: '<circle cx="12" cy="12" r="8"/><path d="M7.5 12h9"/>',
+    vehicle_stopped: '<path d="M4 15l2-6h12l2 6v2H4Z"/><circle cx="8" cy="18" r="1.4"/><circle cx="16" cy="18" r="1.4"/>',
+    weather: '<path d="M7 14a4 4 0 0 1 .5-8 5 5 0 0 1 9.5 1.5A3.3 3.3 0 0 1 17 14Z"/><path d="m9 17-1 3M13 17l-1 3M17 17l-1 3"/>',
+    other: '<path d="M12 6v8M12 17.5v.5"/>',
+  };
+
+  function buildPinSvg(eventType, severity, confirmed) {
+    const badge = confirmed
+      ? '<circle cx="36" cy="9" r="7" fill="#16a34a" stroke="#fff" stroke-width="2"/>' +
+        '<path d="m32.6 9 2.4 2.4 4.2-4.6" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+      : "";
+    return (
+      '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="58" viewBox="0 0 44 58">' +
+      '<ellipse cx="22" cy="55" rx="7" ry="2.2" fill="rgba(15,23,42,0.28)"/>' +
+      `<path d="M22 54S5 35 5 21.5a17 17 0 0 1 34 0C39 35 22 54 22 54Z" fill="${PIN_COLORS[severity]}" stroke="#fff" stroke-width="3"/>` +
+      `<g transform="translate(10 9.5)" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${TYPE_GLYPHS[eventType]}</g>` +
+      badge +
+      "</svg>"
+    );
+  }
+
+  function pinIconKey(report) {
+    const type = TYPE_GLYPHS[report.eventType] ? report.eventType : "other";
+    const severity = PIN_COLORS[report.severity] ? report.severity : "low";
+    return `pin-${type}-${severity}-${report.status === "confirmed" ? "ok" : "pending"}`;
+  }
+
+  // Registra una volta tutte le combinazioni (9 tipi x 3 gravità x 2 stati) nello sprite della mappa
+  function registerPinIcons() {
+    const jobs = [];
+    for (const type of Object.keys(TYPE_GLYPHS)) {
+      for (const severity of Object.keys(PIN_COLORS)) {
+        for (const confirmed of [false, true]) {
+          const key = pinIconKey({ eventType: type, severity, status: confirmed ? "confirmed" : "pending" });
+          jobs.push(mapInstance.imageSprite.add(key, buildPinSvg(type, severity, confirmed)));
+        }
+      }
+    }
+    return Promise.all(jobs);
+  }
+
   function reportToFeature(report, index = 0) {
     const coords = parseCoordinates(report);
     if (!coords) return null;
@@ -158,6 +208,7 @@
           reportId: featureId,
           severity: report.severity || "low",
           eventType: report.eventType || "",
+          iconKey: pinIconKey(report),
         },
         featureId
       ),
@@ -171,7 +222,7 @@
     return reports
       .map((r) => {
         const coords = Array.isArray(r?.location?.coordinates) ? r.location.coordinates.join(",") : "";
-        return `${r?.id || ""}|${r?.severity || ""}|${r?.eventId || ""}|${r?.createdAt || ""}|${coords}`;
+        return `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.reportCount || ""}|${r?.createdAt || ""}|${coords}`;
       })
       .sort()
       .join(";");
@@ -416,29 +467,27 @@
       }
 
       await new Promise((resolve) => {
-        mapInstance.events.add("ready", () => {
+        mapInstance.events.add("ready", async () => {
+          // Le icone devono esserci prima del layer che le usa
+          await registerPinIcons().catch((error) => console.warn("Icone degli eventi non caricate", error));
           isMapReady = true;
 
           // Creazione singola di DataSource e BubbleLayer persistenti.
           reportsDataSource = new atlas.source.DataSource("reports-source");
           mapInstance.sources.add(reportsDataSource);
 
-          reportsBubbleLayer = new atlas.layer.BubbleLayer(reportsDataSource, "reports-bubble-layer", {
-            color: [
-              "match",
-              ["get", "severity"],
-              "high",
-              "#dc2626",
-              "medium",
-              "#f97316",
-              "low",
-              "#16a34a",
-              "#16a34a",
-            ],
-            radius: 9,
-            strokeColor: "#ffffff",
-            strokeWidth: 2.5,
-            opacity: 0.95,
+          reportsBubbleLayer = new atlas.layer.SymbolLayer(reportsDataSource, "reports-pin-layer", {
+            iconOptions: {
+              image: ["get", "iconKey"],
+              anchor: "bottom",
+              size: 1,
+              // In 3D il segnaposto resta in piedi rivolto verso chi guarda, non disteso sulla strada
+              pitchAlignment: "viewport",
+              rotationAlignment: "viewport",
+              allowOverlap: true,
+              ignorePlacement: true,
+            },
+            textOptions: { textField: "" },
           });
           mapInstance.layers.add(reportsBubbleLayer);
           createBuildingsLayer(is3DEnabled);
