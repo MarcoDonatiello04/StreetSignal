@@ -1,5 +1,6 @@
 """Creazione di un Report e sua associazione a un Event nuovo o esistente."""
 import logging
+import time
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -206,6 +207,7 @@ async def withdraw_report(report_id: str, user_id: str) -> Report:
        alcun Report valido, l'Event viene eliminato.
     L'operazione è idempotente: se il ricalcolo fallisce, ripeterla completa l'allineamento.
     """
+    started = time.perf_counter()
     now = datetime.now(timezone.utc)
     for _attempt in range(2):
         items = await query_items(
@@ -230,6 +232,14 @@ async def withdraw_report(report_id: str, user_id: str) -> Report:
         raise ReportNotFoundError(report_id)
 
     event = await get_event_by_id(report.eventId)
-    if event is not None:
-        await recalculate_event(event.id, event.geoCell)
+    rebuilt = await recalculate_event(event.id, event.geoCell) if event is not None else None
+    # Metrica dell'esito, senza userId: quante segnalazioni restano e se l'Event è sopravvissuto
+    logger.info(
+        "[Metriche] Ritiro segnalazione | evento: %s | segnalazioni rimaste: %d | utenti: %d | stato: %s | durata: %.0f ms",
+        "aggiornato" if rebuilt else "eliminato",
+        rebuilt.reportCount if rebuilt else 0,
+        rebuilt.uniqueReporterCount if rebuilt else 0,
+        rebuilt.status if rebuilt else "-",
+        (time.perf_counter() - started) * 1000,
+    )
     return report

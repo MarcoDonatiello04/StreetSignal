@@ -688,3 +688,13 @@ def test_status_filter_is_applied_after_recalculation(db):
     assert stored["status"] == "confirmed"  # salvato contando anche u1, ormai scaduto
     # Cosmos filtra sullo stato salvato; dopo il ricalcolo l'Event è pending e va escluso
     assert asyncio.run(events_service.get_events_page(status="confirmed"))[0] == []
+
+
+def test_withdraw_logs_outcome_metric_without_user(db, caplog):
+    a = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, north_m=5), user="bob")
+    with caplog.at_level("INFO", logger=assoc.logger.name):
+        withdraw(a.id, "alice")
+    [line] = [r.getMessage() for r in caplog.records if "[Metriche] Ritiro" in r.getMessage()]
+    assert "evento: aggiornato" in line and "segnalazioni rimaste: 1" in line and "utenti: 1" in line
+    assert "alice" not in line and "bob" not in line

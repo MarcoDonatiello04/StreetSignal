@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="theme-color" content="#0a5ce0">
   <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-  <link rel="stylesheet" href="css/style.css?v=13">
+  <link rel="stylesheet" href="css/style.css?v=15">
 </head>
 <body>
   <div class="app-shell">
@@ -487,13 +487,33 @@
               <div id="form-status" class="status" role="status" aria-live="polite" hidden></div>
             </form>
 
-            <section id="backend-response" class="response-box" aria-live="polite" hidden>
-              <h2 class="response-title">Risposta del backend</h2>
-              <p id="response-message" class="response-message"></p>
-              <dl class="response-details" id="response-details"></dl>
-            </section>
         </div>
       </section>
+
+      <!-- Dettaglio di un evento: scheda in vetro con le sue segnalazioni -->
+      <div id="event-sheet" class="event-sheet" hidden>
+        <glass-element class="event-glass" auto-size radius="24" blur="6" strength="40" depth="8" background-color="rgba(255, 255, 255, 0.72)">
+          <section class="event-card" role="dialog" aria-labelledby="event-sheet-title">
+            <header class="event-card-header">
+              <div>
+                <p id="event-sheet-kicker" class="event-kicker"></p>
+                <h2 id="event-sheet-title"></h2>
+              </div>
+              <button type="button" id="event-sheet-close" class="icon-btn" aria-label="Chiudi dettaglio evento">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                  <line x1="18" y1="6" x2="6" y2="18"></line>
+                  <line x1="6" y1="6" x2="18" y2="18"></line>
+                </svg>
+              </button>
+            </header>
+            <div id="event-sheet-meta" class="report-meta"></div>
+            <div id="event-sheet-progress" class="confirm-progress" aria-hidden="true"><span></span><span></span><span></span></div>
+            <h3 class="event-reports-title">Segnalazioni</h3>
+            <ul id="event-sheet-reports" class="event-reports"></ul>
+            <p id="event-sheet-status" class="status" role="status" aria-live="polite" hidden></p>
+          </section>
+        </glass-element>
+      </div>
 
       <!-- Avviso Azure Maps (visibile se il token Entra ID non è disponibile) -->
       <div id="map-config-banner" class="map-config-banner" role="alert" hidden>
@@ -507,10 +527,10 @@
 
   <script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js"></script>
   <script type="module" src="js/vendor/liquid-glass/liquid-glass.es.js"></script>
-  <script defer src="js/reports.js?v=8"></script>
-  <script defer src="js/map.js?v=7"></script>
+  <script defer src="js/reports.js?v=9"></script>
+  <script defer src="js/map.js?v=8"></script>
   <script defer src="js/location.js?v=6"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
-  <script defer src="js/app.js?v=10"></script>
+  <script defer src="js/app.js?v=11"></script>
 </body>
 </html>

@@ -10,9 +10,6 @@ const photoUrlInput = document.getElementById("photo-url");
 const geoBtn = document.getElementById("geo-btn");
 const submitBtn = document.getElementById("submit-btn");
 const statusBox = document.getElementById("form-status");
-const responseBox = document.getElementById("backend-response");
-const responseMessage = document.getElementById("response-message");
-const responseDetails = document.getElementById("response-details");
 const refreshReportsBtn = document.getElementById("refresh-reports-btn");
 const reportsStatusBox = document.getElementById("reports-status");
 const reportsList = document.getElementById("reports-list");
@@ -96,56 +93,6 @@ function clearStatus() {
   statusBox.className = "status";
 }
 
-function formatRoad(road) {
-  return road && road.name ? road.name : "Nessuna";
-}
-
-function formatCoordinates(location) {
-  if (!location || !Array.isArray(location.coordinates) || location.coordinates.length < 2) {
-    return "-";
-  }
-  const [longitude, latitude] = location.coordinates;
-  return `${latitude}, ${longitude}`;
-}
-
-function showBackendResponse(data) {
-  const report = data.report || data;
-  const message = data.message || "Segnalazione salvata con successo";
-
-  responseMessage.textContent = message;
-  responseDetails.innerHTML = "";
-
-  const fields = [
-    ["ID", report.id],
-    ["Tipo evento", EVENT_TYPE_LABELS[report.eventType] || report.eventType],
-    ["Gravità", SEVERITY_LABELS[report.severity] || report.severity],
-    ["Direzione", report.direction],
-    ["Coordinate", formatCoordinates(report.location)],
-    ["GeoCell", report.geoCell || "-"],
-    ["Strada", formatRoad(report.road)],
-    ["Descrizione", report.description || "Nessuna"],
-    ["Evento", report.eventId],
-    ["TTL", report.ttl != null ? `${report.ttl}s` : "-"],
-    ["Creata il", report.createdAt ? new Date(report.createdAt).toLocaleString("it-IT") : "-"],
-  ];
-
-  for (const [label, value] of fields) {
-    const dt = document.createElement("dt");
-    dt.textContent = label;
-    const dd = document.createElement("dd");
-    dd.textContent = value ?? "-";
-    responseDetails.append(dt, dd);
-  }
-
-  responseBox.hidden = false;
-}
-
-function clearBackendResponse() {
-  responseBox.hidden = true;
-  responseMessage.textContent = "";
-  responseDetails.innerHTML = "";
-}
-
 function showBoxStatus(box, message, type) {
   box.textContent = message;
   box.className = `status ${type}`;
@@ -215,8 +162,6 @@ function selectReportOnMap(report, cardElement) {
   if (window.StreetSignalMap) {
     window.StreetSignalMap.focusReport(report);
   }
-  // Il pannello si riduce per lasciare vedere l'evento sulla mappa
-  setSheetCollapsed(sidebar, true);
 }
 
 function formatDistance(meters) {
@@ -449,6 +394,7 @@ function isBrowseSheetOpen() {
 
 function openBrowseSheet() {
   if (isNewReportSheetOpen()) closeNewReportSheet({ restoreFocus: false });
+  closeEventSheet();
   sidebar.hidden = false;
   setSheetCollapsed(sidebar, false);
   mobileSidebarOpenBtn.setAttribute("aria-expanded", "true");
@@ -470,6 +416,7 @@ function isNewReportSheetOpen() {
 
 function openNewReportSheet() {
   closeBrowseSheet();
+  closeEventSheet();
   newReportSheet.hidden = false;
   setSheetCollapsed(newReportSheet, false);
   newReportOpenBtn.setAttribute("aria-expanded", "true");
@@ -488,9 +435,158 @@ newReportOpenBtn.addEventListener("click", () =>
 sheetCloseBtn.addEventListener("click", () => closeNewReportSheet());
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  if (isNewReportSheetOpen()) closeNewReportSheet();
+  if (!eventSheet.hidden) closeEventSheet();
+  else if (isNewReportSheetOpen()) closeNewReportSheet();
   else if (isBrowseSheetOpen()) closeBrowseSheet();
 });
+
+/* --- Scheda di un evento (vetro) con le sue segnalazioni ed eliminazione --- */
+const eventSheet = document.getElementById("event-sheet");
+const eventSheetKicker = document.getElementById("event-sheet-kicker");
+const eventSheetTitle = document.getElementById("event-sheet-title");
+const eventSheetMeta = document.getElementById("event-sheet-meta");
+const eventSheetProgress = document.getElementById("event-sheet-progress");
+const eventSheetReports = document.getElementById("event-sheet-reports");
+const eventSheetStatus = document.getElementById("event-sheet-status");
+let openEvent = null;
+
+function setEventSheetStatus(message, type = "info") {
+  eventSheetStatus.textContent = message;
+  eventSheetStatus.className = `status ${type}`;
+  eventSheetStatus.hidden = !message;
+}
+
+function renderEventSummary(event) {
+  eventSheetKicker.textContent = `Gravità ${(SEVERITY_LABELS[event.severity] || event.severity).toLowerCase()}`;
+  eventSheetKicker.className = `event-kicker sev-${event.severity}`;
+  eventSheetTitle.textContent = EVENT_TYPE_LABELS[event.eventType] || event.eventType;
+  eventSheetMeta.innerHTML = "";
+  const confirmed = event.status === "confirmed";
+  eventSheetMeta.append(
+    createChip(confirmed ? "✓ Confermato" : `Da confermare · ${event.uniqueReporterCount}/3`, confirmed ? "chip-confirmed" : "chip-pending"),
+    createChip(`${event.reportCount} ${event.reportCount === 1 ? "segnalazione" : "segnalazioni"}`),
+  );
+  if (event.expiresAt) {
+    const expiry = createChip(`Scade ${formatRelativeTime(event.expiresAt)}`);
+    expiry.title = new Date(event.expiresAt).toLocaleString("it-IT");
+    eventSheetMeta.appendChild(expiry);
+  }
+  // Tre tacche: quanti utenti distinti mancano alla conferma
+  [...eventSheetProgress.children].forEach((dot, i) => dot.classList.toggle("is-on", i < event.uniqueReporterCount));
+}
+
+function renderEventReports(reports) {
+  eventSheetReports.innerHTML = "";
+  const me = getClientUserId();
+  for (const report of reports) {
+    const li = document.createElement("li");
+    li.className = `event-report sev-${report.severity}`;
+
+    const head = document.createElement("div");
+    head.className = "event-report-head";
+    const badge = document.createElement("span");
+    badge.className = `badge badge-${report.severity}`;
+    badge.textContent = SEVERITY_LABELS[report.severity] || report.severity;
+    const time = document.createElement("time");
+    time.className = "report-time";
+    time.dateTime = report.createdAt;
+    time.title = new Date(report.createdAt).toLocaleString("it-IT");
+    time.textContent = formatRelativeTime(report.createdAt);
+    head.append(badge, time);
+    if (report.userId === me) head.appendChild(createChip("Tua", "chip-mine"));
+    li.appendChild(head);
+
+    const text = [report.road?.name, report.description].filter(Boolean).join(" · ");
+    if (text) {
+      const p = document.createElement("p");
+      p.className = "event-report-text";
+      p.textContent = text;
+      li.appendChild(p);
+    }
+    if (report.photoUrl && /^https?:\/\//i.test(report.photoUrl)) {
+      const link = document.createElement("a");
+      link.href = report.photoUrl;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Foto";
+      li.appendChild(link);
+    }
+    if (report.userId === me) li.appendChild(createDeleteButton(report));
+    eventSheetReports.appendChild(li);
+  }
+}
+
+// Eliminazione in due tocchi: il primo chiede conferma, il secondo ritira la segnalazione
+function createDeleteButton(report) {
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "danger-btn";
+  btn.textContent = "Elimina";
+  btn.addEventListener("click", async () => {
+    if (!btn.classList.contains("is-confirming")) {
+      btn.classList.add("is-confirming");
+      btn.textContent = "Conferma eliminazione";
+      setTimeout(() => {
+        if (btn.isConnected && !btn.disabled) {
+          btn.classList.remove("is-confirming");
+          btn.textContent = "Elimina";
+        }
+      }, 4000);
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = "Eliminazione...";
+    await deleteReport(report);
+  });
+  return btn;
+}
+
+async function deleteReport(report) {
+  try {
+    await withdrawReport(report.id);
+  } catch (error) {
+    setEventSheetStatus(`Eliminazione non riuscita: ${error.message}`, "error");
+    if (openEvent) await openEventSheet(openEvent);
+    return;
+  }
+  // Il backend ha già ricalcolato l'Event (conteggi, posizione, stato) o lo ha rimosso
+  await loadReports({ silent: true });
+  const updated = allReports.find((item) => item.id === report.eventId);
+  if (updated && !eventSheet.hidden && openEvent && openEvent.id === updated.id) {
+    await openEventSheet(updated);
+    setEventSheetStatus("Segnalazione eliminata: evento aggiornato.", "success");
+  } else if (!eventSheet.hidden) {
+    renderEventReports([]);
+    eventSheetMeta.innerHTML = "";
+    setEventSheetStatus("Segnalazione eliminata: l'evento non aveva altre segnalazioni ed è stato rimosso.", "success");
+  }
+}
+
+async function openEventSheet(event) {
+  closeBrowseSheet();
+  if (isNewReportSheetOpen()) closeNewReportSheet({ restoreFocus: false });
+  openEvent = event;
+  eventSheet.hidden = false;
+  setEventSheetStatus("");
+  renderEventSummary(event);
+  eventSheetReports.innerHTML = '<li class="reports-empty">Caricamento...</li>';
+  try {
+    const reports = await fetchEventReports(event);
+    if (openEvent !== event) return; // nel frattempo è stato aperto un altro evento
+    renderEventReports(reports);
+  } catch (error) {
+    eventSheetReports.innerHTML = "";
+    setEventSheetStatus(`Impossibile caricare le segnalazioni: ${error.message}`, "error");
+  }
+}
+
+function closeEventSheet() {
+  eventSheet.hidden = true;
+  openEvent = null;
+}
+
+document.getElementById("event-sheet-close").addEventListener("click", closeEventSheet);
+window.addEventListener("streetsignal:event-open", (e) => openEventSheet(e.detail));
 
 /* --- Severity Filter Chips --- */
 severityFilterChips.forEach((chip) => {
@@ -711,7 +807,6 @@ geoBtn.addEventListener("click", fillFormWithCurrentLocation);
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   clearStatus();
-  clearBackendResponse();
 
   if (!form.reportValidity()) {
     return;
@@ -741,15 +836,22 @@ form.addEventListener("submit", async (event) => {
 
   try {
     const data = await submitReport(payload);
-    showBackendResponse(data);
     form.reset();
 
-    // La segnalazione può essere confluita in un Event esistente: ricarica gli Event
-    // e porta la mappa su quello a cui è stata associata.
+    // La segnalazione può essere confluita in un Event esistente: ricarica gli Event,
+    // porta la mappa su quello a cui è stata associata e ne apre la scheda (da lì si può eliminare)
     await loadReports({ silent: true });
     const targetEvent = allReports.find((item) => item.id === data.eventId);
     if (targetEvent && window.StreetSignalMap) {
       window.StreetSignalMap.focusReport(targetEvent);
+      setEventSheetStatus(
+        targetEvent.reportCount > 1
+          ? `Segnalazione inviata e aggiunta a un evento già segnalato (${targetEvent.uniqueReporterCount} utenti).`
+          : "Segnalazione inviata: è nato un nuovo evento. Servono 3 utenti diversi per confermarlo.",
+        "success"
+      );
+    } else {
+      showStatus("Segnalazione inviata.", "success");
     }
   } catch (error) {
     showStatus(`Errore durante l'invio: ${error.message}`, "error");
