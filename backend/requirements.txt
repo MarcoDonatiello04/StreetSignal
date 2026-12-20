@@ -4,4 +4,4 @@ azure-cosmos
 aiohttp
 python-dotenv
 geohash2
-pygeohash
+pygeohashazure-identity

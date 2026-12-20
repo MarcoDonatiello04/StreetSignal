@@ -5,14 +5,19 @@ from fastapi import FastAPI, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.routes import events, reports
+from app.core.azure_maps_auth import close_azure_maps_auth, start_azure_maps_auth
 from app.database.cosmos import connect_to_cosmos, close_cosmos, get_container
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await connect_to_cosmos()
-    yield
-    await close_cosmos()
+    start_azure_maps_auth()
+    try:
+        await connect_to_cosmos()
+        yield
+        await close_cosmos()
+    finally:
+        await close_azure_maps_auth()
 
 
 app = FastAPI(
