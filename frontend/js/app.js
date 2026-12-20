@@ -1,7 +1,4 @@
 const form = document.getElementById("report-form");
-const eventTypeSelect = document.getElementById("eventType");
-const severitySelect = document.getElementById("severity");
-const directionSelect = document.getElementById("direction");
 const latitudeInput = document.getElementById("latitude");
 const longitudeInput = document.getElementById("longitude");
 const roadNameInput = document.getElementById("road-name");
@@ -420,7 +417,7 @@ function openNewReportSheet() {
   newReportSheet.hidden = false;
   setSheetCollapsed(newReportSheet, false);
   newReportOpenBtn.setAttribute("aria-expanded", "true");
-  eventTypeSelect.focus();
+  form.querySelector('input[name="eventType"]').focus();
 }
 
 function closeNewReportSheet({ restoreFocus = true } = {}) {
@@ -819,9 +816,9 @@ form.addEventListener("submit", async (event) => {
   const roadName = roadNameInput.value.trim();
 
   const payload = {
-    eventType: eventTypeSelect.value,
-    severity: severitySelect.value,
-    direction: directionSelect.value || "unknown",
+    eventType: form.elements.eventType.value,
+    severity: form.elements.severity.value,
+    direction: form.elements.direction.value || "unknown",
     description: description.length > 0 ? description : null,
     road: roadName.length > 0 ? { name: roadName } : null,
     location: {

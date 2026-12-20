@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="theme-color" content="#0a5ce0">
   <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-  <link rel="stylesheet" href="css/style.css?v=15">
+  <link rel="stylesheet" href="css/style.css?v=16">
 </head>
 <body>
   <div class="app-shell">
@@ -358,41 +358,40 @@
         </div>
         <div class="sheet-body">
             <form id="report-form" class="report-form" novalidate>
-              <div class="field">
-                <label for="eventType">Tipo evento <span aria-hidden="true">*</span></label>
-                <select id="eventType" name="eventType" required>
-                  <option value="" disabled selected>Seleziona un evento</option>
-                  <option value="accident">Incidente</option>
-                  <option value="traffic_jam">Coda / Traffico bloccato</option>
-                  <option value="slow_traffic">Rallentamento</option>
-                  <option value="free_flow">Traffico scorrevole</option>
-                  <option value="roadworks">Lavori in corso</option>
-                  <option value="road_closed">Strada chiusa</option>
-                  <option value="vehicle_stopped">Veicolo fermo</option>
-                  <option value="weather">Meteo avverso</option>
-                </select>
-              </div>
-
-              <div class="coords-row">
-                <div class="field">
-                  <label for="severity">Gravità <span aria-hidden="true">*</span></label>
-                  <select id="severity" name="severity" required>
-                    <option value="" disabled selected>Seleziona gravità</option>
-                    <option value="low">Bassa</option>
-                    <option value="medium">Media</option>
-                    <option value="high">Alta</option>
-                  </select>
+              <!-- Stessi simboli dei segnaposto sulla mappa (map.js, TYPE_GLYPHS) -->
+              <fieldset class="field choice-field">
+                <legend>Cosa succede? <span aria-hidden="true">*</span></legend>
+                <div class="choice-grid">
+                  <label class="choice"><input type="radio" name="eventType" value="accident" required><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 21 19H3Z"/><path d="M12 10v4M12 16.5v.5"/></svg><span>Incidente</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="traffic_jam"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h16M4 12h12M4 16h8"/></svg><span>Coda</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="slow_traffic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 16a8 8 0 0 1 16 0"/><path d="m12 16-4-4"/></svg><span>Rallentamento</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="free_flow"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg><span>Scorrevole</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="roadworks"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4h5l4.5 15H5Z"/><path d="M7.7 12h8.6M6.6 16h10.8"/></svg><span>Lavori</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="road_closed"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M7.5 12h9"/></svg><span>Strada chiusa</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="vehicle_stopped"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 15l2-6h12l2 6v2H4Z"/><circle cx="8" cy="18" r="1.4"/><circle cx="16" cy="18" r="1.4"/></svg><span>Veicolo fermo</span></label>
+                  <label class="choice"><input type="radio" name="eventType" value="weather"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14a4 4 0 0 1 .5-8 5 5 0 0 1 9.5 1.5A3.3 3.3 0 0 1 17 14Z"/><path d="m9 17-1 3M13 17l-1 3M17 17l-1 3"/></svg><span>Meteo</span></label>
                 </div>
+              </fieldset>
 
-                <div class="field">
-                  <label for="direction">Direzione</label>
-                  <select id="direction" name="direction">
-                    <option value="unknown" selected>Non specificata</option>
-                    <option value="northbound">Nord</option>
-                    <option value="southbound">Sud</option>
-                    <option value="both">Entrambe</option>
-                  </select>
-                </div>
+              <div class="choice-stack">
+                <fieldset class="field choice-field">
+                  <legend>Gravità <span aria-hidden="true">*</span></legend>
+                  <div class="pill-row">
+                    <label class="pill sev-low"><input type="radio" name="severity" value="low" required><span>Bassa</span></label>
+                    <label class="pill sev-medium"><input type="radio" name="severity" value="medium"><span>Media</span></label>
+                    <label class="pill sev-high"><input type="radio" name="severity" value="high"><span>Alta</span></label>
+                  </div>
+                </fieldset>
+
+                <fieldset class="field choice-field">
+                  <legend>Direzione</legend>
+                  <div class="pill-row">
+                    <label class="pill"><input type="radio" name="direction" value="unknown" checked><span>Non so</span></label>
+                    <label class="pill"><input type="radio" name="direction" value="northbound"><span>↑ Nord</span></label>
+                    <label class="pill"><input type="radio" name="direction" value="southbound"><span>↓ Sud</span></label>
+                    <label class="pill"><input type="radio" name="direction" value="both"><span>↕ Entrambe</span></label>
+                  </div>
+                </fieldset>
               </div>
 
               <div class="coords-row">
@@ -427,6 +426,7 @@
 
               <div class="geo-actions">
                 <button type="button" id="geo-btn" class="btn-secondary">
+                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg>
                   Usa la mia posizione
                 </button>
               </div>
@@ -531,6 +531,6 @@
   <script defer src="js/map.js?v=10"></script>
   <script defer src="js/location.js?v=6"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
-  <script defer src="js/app.js?v=11"></script>
+  <script defer src="js/app.js?v=12"></script>
 </body>
 </html>
