@@ -478,7 +478,8 @@
       hideConfigBanner();
 
       // Inizializzazione singola su centro di Napoli in modalità 3D predefinita (con fallback 2D se WebGL non è supportato).
-      const initial3D = isWebGLSupported();
+      // Sul telefono si parte in 2D: più leggibile e meno pesante per batteria e GPU
+      const initial3D = isWebGLSupported() && !window.matchMedia("(max-width: 860px)").matches;
       is3DEnabled = initial3D;
 
       mapInstance = new atlas.Map("azure-map", {

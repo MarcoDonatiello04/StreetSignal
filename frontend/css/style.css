@@ -1273,9 +1273,36 @@ button:disabled {
     padding: 0.6rem 0.75rem;
   }
 
-  .coords-row,
+  /* Latitudine/longitudine restano affiancate: su un telefono ci stanno */
   .field-row {
     grid-template-columns: 1fr;
+  }
+
+  /* iPhone ingrandisce la pagina quando si tocca un campo con testo sotto i 16px */
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  /* Bersagli comodi per il dito */
+  .style-btn,
+  .toggle-3d-btn,
+  .map-3d-controls button {
+    min-height: 36px;
+  }
+
+  /* Spazio per notch e barra home quando è installata come app */
+  .map-top-bar {
+    top: calc(0.75rem + env(safe-area-inset-top));
+  }
+
+  .bottom-sheet {
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .map-legend {
+    bottom: calc(0.9rem + env(safe-area-inset-bottom));
   }
 }
 

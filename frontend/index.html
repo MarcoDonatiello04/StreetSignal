@@ -2,14 +2,14 @@
 <html lang="it">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>StreetSignal — Mappa Segnalazioni Stradali</title>
   <link rel="manifest" href="manifest.json">
   <link rel="icon" type="image/png" sizes="32x32" href="assets/icons/icon-32.png">
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="theme-color" content="#0a5ce0">
   <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-  <link rel="stylesheet" href="css/style.css?v=10">
+  <link rel="stylesheet" href="css/style.css?v=13">
 </head>
 <body>
   <div class="app-shell">
@@ -21,7 +21,7 @@
       <div class="map-top-bar" role="region" aria-label="Barra di ricerca e controlli mappa">
         <glass-element class="top-glass" auto-size radius="22" blur="4" strength="40" depth="8" background-color="rgba(255, 255, 255, 0.55)">
           <div class="glass-toolbar">
-            <button type="button" id="mobile-sidebar-open" class="toolbar-events-btn" aria-controls="sidebar" aria-expanded="true" aria-label="Eventi">
+            <button type="button" id="mobile-sidebar-open" class="toolbar-events-btn" aria-controls="sidebar" aria-expanded="false" aria-label="Eventi">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <line x1="8" y1="6" x2="21" y2="6"></line>
                 <line x1="8" y1="12" x2="21" y2="12"></line>
@@ -188,7 +188,7 @@
       </div>
 
       <!-- Eventi e Vicinanze: pannello dal basso, all'avvio ridotto alla sola intestazione -->
-      <section id="sidebar" class="bottom-sheet browse-sheet is-collapsed" aria-label="Eventi e ricerca nelle vicinanze">
+      <section id="sidebar" class="bottom-sheet browse-sheet" aria-label="Eventi e ricerca nelle vicinanze" hidden>
         <button type="button" class="sheet-handle" aria-label="Riduci o espandi il pannello" aria-expanded="false">
           <span aria-hidden="true"></span>
         </button>
@@ -508,9 +508,9 @@
   <script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js"></script>
   <script type="module" src="js/vendor/liquid-glass/liquid-glass.es.js"></script>
   <script defer src="js/reports.js?v=6"></script>
-  <script defer src="js/map.js?v=6"></script>
+  <script defer src="js/map.js?v=7"></script>
   <script defer src="js/location.js?v=6"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
-  <script defer src="js/app.js?v=9"></script>
+  <script defer src="js/app.js?v=10"></script>
 </body>
 </html>
