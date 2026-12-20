@@ -6,7 +6,6 @@ from app.schemas.pagination import (
     MAX_CONTINUATION_TOKEN_LENGTH,
     MAX_PAGE_SIZE,
     Page,
-    SortOrder,
 )
 from app.schemas.report import USER_ID_MAX_LENGTH, USER_ID_PATTERN, Report, ReportCreate
 from app.services.event_association_service import (
@@ -80,14 +79,13 @@ async def withdraw(
 
 @router.get("", response_model=Page[Report])
 async def list_reports(
-    order: SortOrder = Query(default="desc", description="Ordine per createdAt"),
     limit: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     continuationToken: str | None = Query(default=None, max_length=MAX_CONTINUATION_TOKEN_LENGTH),
 ):
-    """Una pagina di segnalazioni attive, dalla più recente (desc) o dalla meno recente (asc)."""
+    """Una pagina di segnalazioni attive, dalla più recente."""
     try:
         reports, next_token = await get_reports_page(
-            order=order, limit=limit, continuation_token=continuationToken
+            limit=limit, continuation_token=continuationToken
         )
     except InvalidContinuationTokenError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="continuationToken non valido")
