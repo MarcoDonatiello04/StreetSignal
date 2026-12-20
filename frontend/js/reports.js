@@ -29,10 +29,16 @@ async function requestJson(path, options = {}) {
 
 /**
  * Identificativo anonimo del dispositivo, inviato come X-User-Id finché non c'è autenticazione.
+ * Lo stesso browser è sempre lo stesso utente: più segnalazioni da qui contano come 1 utente.
  * @returns {string}
  */
 function getClientUserId() {
   const key = "streetsignal.userId";
+  // ?user=<nome> nell'URL imposta l'utente di questo browser (utile per provare la conferma a 3 utenti)
+  const fromUrl = new URLSearchParams(window.location.search).get("user");
+  if (fromUrl) {
+    localStorage.setItem(key, fromUrl);
+  }
   let id = localStorage.getItem(key);
   if (!id) {
     id = crypto.randomUUID();
