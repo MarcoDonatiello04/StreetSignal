@@ -91,6 +91,9 @@ class FakeCosmos:
             docs = [d for d in docs if d.get("id") == params["@id"]]
         return [dict(d) for d in docs]
 
+    async def query_page(self, query, parameters=None, *, container_name="reports", max_item_count, continuation_token=None):
+        return await self.query_items(query, parameters, container_name=container_name), None
+
     async def patch_item(self, item_id, partition_key, operations, container_name="reports"):
         self._check("patch", container_name)
         doc = self.data[container_name].get((partition_key, item_id))
@@ -122,7 +125,7 @@ def db(monkeypatch):
     fake = FakeCosmos()
     for name in ("create_item", "delete_item", "patch_item", "query_items", "replace_item"):
         monkeypatch.setattr(assoc, name, getattr(fake, name))
-    for name in ("get_items_by_geocells", "get_item", "replace_item", "delete_item", "query_items"):
+    for name in ("get_items_by_geocells", "get_item", "replace_item", "delete_item", "query_items", "query_page"):
         monkeypatch.setattr(events_service, name, getattr(fake, name))
     return fake
 
@@ -663,7 +666,7 @@ def test_new_report_on_event_with_expired_reports_does_not_count_them(db):
 
 def test_reading_events_recalculates_those_with_expired_reports(db):
     [recent], created = event_with_one_expired_report(db)
-    [event] = asyncio.run(events_service.get_events())
+    [event] = asyncio.run(events_service.get_events_page())[0]
     assert event.reportIds == [recent.id] and event.uniqueReporterCount == 1
     assert event.firstReportedAt == created
     # Il TTL del documento è il tempo rimasto fino alla scadenza (circa 1 ora), non 2 ore da adesso
@@ -675,7 +678,7 @@ def test_reading_drops_events_without_valid_reports(db):
     only = submit(LAT, LON)
     backdate(db, only.id, hours=3)
     expire(db, only.id)
-    assert asyncio.run(events_service.get_events()) == []
+    assert asyncio.run(events_service.get_events_page())[0] == []
     assert db.events() == []
 
 
@@ -684,4 +687,4 @@ def test_status_filter_is_applied_after_recalculation(db):
     [stored] = db.events()
     assert stored["status"] == "confirmed"  # salvato contando anche u1, ormai scaduto
     # Cosmos filtra sullo stato salvato; dopo il ricalcolo l'Event è pending e va escluso
-    assert asyncio.run(events_service.get_events(status="confirmed")) == []
+    assert asyncio.run(events_service.get_events_page(status="confirmed"))[0] == []

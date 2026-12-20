@@ -387,8 +387,42 @@ def test_withdrawn_reports_are_hidden_from_lists(monkeypatch):
         "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
     }
 
-    async def fake_query_items(query, parameters=None):
-        return [{**base, "id": "active"}, {**base, "id": "gone", "withdrawnAt": "2026-12-13T01:00:00Z"}]
+    calls = []
 
-    monkeypatch.setattr(reports_service, "query_items", fake_query_items)
-    assert [r.id for r in asyncio.run(reports_service.get_reports())] == ["active"]
+    async def fake_query_page(query, parameters=None, **kwargs):
+        calls.append((query, kwargs))
+        docs = [{**base, "id": "active"}, {**base, "id": "gone", "withdrawnAt": "2026-12-13T01:00:00Z"}]
+        return docs, "next-token"
+
+    monkeypatch.setattr(reports_service, "query_page", fake_query_page)
+    reports, token = asyncio.run(reports_service.get_reports_page(limit=2, continuation_token="t1"))
+    assert [r.id for r in reports] == ["active"] and token == "next-token"
+    assert calls == [("SELECT * FROM c ORDER BY c.createdAt DESC", {"max_item_count": 2, "continuation_token": "t1"})]
+
+
+def test_list_reports_is_paginated(monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from app.database.cosmos_operations import InvalidContinuationTokenError
+    from app.routes import reports as reports_router
+
+    captured = {}
+
+    async def fake_page(*, order, limit, continuation_token):
+        captured.update(order=order, limit=limit, token=continuation_token)
+        if continuation_token == "bad":
+            raise InvalidContinuationTokenError()
+        return [], None
+
+    monkeypatch.setattr(reports_router, "get_reports_page", fake_page)
+    app = FastAPI()
+    app.include_router(reports_router.router)
+    client = TestClient(app)
+    res = client.get("/reports?order=asc&limit=10&continuationToken=abc")
+    assert res.status_code == 200 and res.json() == {"items": [], "continuationToken": None}
+    assert captured == {"order": "asc", "limit": 10, "token": "abc"}
+    assert client.get("/reports?continuationToken=bad").status_code == 400
+    assert client.get("/reports?limit=0").status_code == 422
+    assert client.get("/reports?limit=101").status_code == 422
+    assert client.get("/reports?order=up").status_code == 422

@@ -56,14 +56,16 @@ def client():
 def test_list_events_response_format_hides_internal_fields(client, monkeypatch):
     captured = {}
 
-    async def fake_get_events(event_type=None, status=None):
-        captured.update(event_type=event_type, status=status)
-        return [make_event(users=("a", "b", "c"), reports=4)]
+    async def fake_get_events_page(event_type=None, status=None, *, order, limit, continuation_token):
+        captured.update(event_type=event_type, status=status, order=order, limit=limit, token=continuation_token)
+        return [make_event(users=("a", "b", "c"), reports=4)], "next"
 
-    monkeypatch.setattr(events_router, "get_events", fake_get_events)
-    res = client.get("/events?eventType=accident&status=confirmed")
+    monkeypatch.setattr(events_router, "get_events_page", fake_get_events_page)
+    res = client.get("/events?eventType=accident&status=confirmed&order=asc&limit=20&continuationToken=t1")
     assert res.status_code == 200
-    [body] = res.json()
+    page = res.json()
+    assert page["continuationToken"] == "next"
+    [body] = page["items"]
     assert set(body) == PUBLIC_FIELDS
     assert body["location"] == {"type": "Point", "coordinates": [LON, LAT]}
     assert body["reportCount"] == 4 and body["uniqueReporterCount"] == 3
@@ -71,7 +73,40 @@ def test_list_events_response_format_hides_internal_fields(client, monkeypatch):
     assert datetime.fromisoformat(body["lastReportedAt"]) == LAST
     # accident vale 2 ore dall'ultima segnalazione
     assert datetime.fromisoformat(body["expiresAt"]) == LAST + timedelta(hours=2)
-    assert captured == {"event_type": "accident", "status": "confirmed"}
+    assert captured == {
+        "event_type": "accident", "status": "confirmed", "order": "asc", "limit": 20, "token": "t1",
+    }
+
+
+def test_list_events_pagination_validation(client, monkeypatch):
+    from app.database.cosmos_operations import InvalidContinuationTokenError
+
+    async def fake_get_events_page(event_type=None, status=None, **kwargs):
+        raise InvalidContinuationTokenError()
+
+    monkeypatch.setattr(events_router, "get_events_page", fake_get_events_page)
+    assert client.get("/events?continuationToken=bad").status_code == 400
+    assert client.get("/events?limit=0").status_code == 422
+    assert client.get("/events?limit=101").status_code == 422
+    assert client.get("/events?order=sideways").status_code == 422
+
+
+@pytest.mark.parametrize(
+    "event_type, status, order, expected",
+    [
+        (None, None, "desc", "SELECT * FROM c ORDER BY c.lastReportedAt DESC"),
+        ("accident", None, "asc",
+         "SELECT * FROM c WHERE c.eventType = @eventType ORDER BY c.eventType ASC, c.lastReportedAt ASC"),
+        (None, "confirmed", "desc",
+         "SELECT * FROM c WHERE c.status = @status ORDER BY c.status DESC, c.lastReportedAt DESC"),
+        ("accident", "pending", "desc",
+         "SELECT * FROM c WHERE c.eventType = @eventType AND c.status = @status "
+         "ORDER BY c.eventType DESC, c.status DESC, c.lastReportedAt DESC"),
+    ],
+)
+def test_events_page_query_matches_composite_indexes(event_type, status, order, expected):
+    query, _ = events_service.build_events_page_query(event_type, status, order)
+    assert query == expected
 
 
 def test_list_events_rejects_invalid_filters(client):
@@ -133,7 +168,7 @@ def test_backend_error_returns_500(client, monkeypatch):
     async def boom(**kwargs):
         raise RuntimeError("cosmos down")
 
-    monkeypatch.setattr(events_router, "get_events", boom)
+    monkeypatch.setattr(events_router, "get_events_page", boom)
     assert client.get("/events").status_code == 500
 
 
@@ -165,8 +200,14 @@ def test_get_events_without_filters_and_detail_lookup(monkeypatch):
         calls.append((query, parameters, container_name))
         return [make_event("e1").model_dump(mode="json")]
 
+    async def fake_query_page(query, parameters=None, *, container_name, max_item_count, continuation_token=None):
+        calls.append((query, parameters, container_name))
+        return [make_event("e1").model_dump(mode="json")], None
+
     monkeypatch.setattr(events_service, "query_items", fake_query_items)
-    assert [e.id for e in asyncio.run(events_service.get_events())] == ["e1"]
-    assert calls[-1] == ("SELECT * FROM c", [], "events")
+    monkeypatch.setattr(events_service, "query_page", fake_query_page)
+    events, token = asyncio.run(events_service.get_events_page())
+    assert [e.id for e in events] == ["e1"] and token is None
+    assert calls[-1] == ("SELECT * FROM c ORDER BY c.lastReportedAt DESC", [], "events")
     assert asyncio.run(events_service.get_event_by_id("e1")).id == "e1"
     assert calls[-1][1] == [{"name": "@id", "value": "e1"}]

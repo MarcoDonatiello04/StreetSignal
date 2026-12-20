@@ -3,6 +3,7 @@ import logging
 from azure.core import MatchConditions
 from azure.cosmos.exceptions import (
     CosmosAccessConditionFailedError,
+    CosmosHttpResponseError,
     CosmosResourceExistsError,
 )
 
@@ -121,6 +122,52 @@ async def query_items(
         return items
     except Exception:
         logger.exception("Errore durante l'esecuzione della query su Cosmos DB")
+        raise
+
+
+class InvalidContinuationTokenError(ValueError):
+    """Il continuation token ricevuto dal client non è valido per questa query."""
+
+
+async def query_page(
+    query: str,
+    parameters: list[dict] | None = None,
+    *,
+    container_name: str = "reports",
+    max_item_count: int,
+    continuation_token: str | None = None,
+) -> tuple[list[dict], str | None]:
+    """Esegue una pagina di query e restituisce (documenti, continuation token).
+
+    Cosmos legge al più `max_item_count` documenti e restituisce un token opaco che dice
+    da dove riprendere. Il token va ripassato identico, con la stessa query e gli stessi
+    parametri, per ottenere la pagina successiva; None significa che non ci sono altre pagine.
+    """
+    container = get_container(container_name)
+    hook = CosmosMetricsHook("QUERY")
+    try:
+        pager = container.query_items(
+            query=query,
+            parameters=parameters or [],
+            max_item_count=max_item_count,
+            populate_query_metrics=POPULATE_QUERY_METRICS,
+            populate_index_metrics=POPULATE_INDEX_METRICS,
+            response_hook=hook,
+        ).by_page(continuation_token)
+        items = []
+        async for page in pager:
+            items = [item async for item in page]
+            break  # solo la prima pagina a partire dal token
+        log_query_metrics(hook, documents_count=len(items))
+        return items, pager.continuation_token
+    except CosmosHttpResponseError as exc:
+        # Cosmos risponde 400 a un token malformato o di un'altra query
+        if continuation_token is not None and exc.status_code == 400:
+            raise InvalidContinuationTokenError() from exc
+        logger.exception("Errore durante l'esecuzione della query paginata su Cosmos DB")
+        raise
+    except Exception:
+        logger.exception("Errore durante l'esecuzione della query paginata su Cosmos DB")
         raise
 
 
