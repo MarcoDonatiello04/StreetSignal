@@ -3,7 +3,6 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.database.cosmos_operations import get_items_by_geocells, query_items, query_page
-from app.schemas.pagination import SortOrder
 from app.schemas.report import Report, ReportCreate
 from app.core.config import GEOCELL_PRECISION as DEFAULT_GEOCELL_PRECISION
 from app.core.config import TTL_BY_EVENT
@@ -73,7 +72,6 @@ def parse_active_reports(items: list[dict]) -> list[Report]:
 
 async def get_reports_page(
     *,
-    order: SortOrder = "desc",
     limit: int = 50,
     continuation_token: str | None = None,
 ) -> tuple[list[Report], str | None]:
@@ -85,7 +83,7 @@ async def get_reports_page(
     i ritiri diventano frequenti.
     """
     items, next_token = await query_page(
-        f"SELECT * FROM c ORDER BY c.createdAt {order.upper()}",
+        "SELECT * FROM c ORDER BY c.createdAt DESC",
         max_item_count=limit,
         continuation_token=continuation_token,
     )

@@ -89,14 +89,6 @@ async function fetchAllPages(path, params) {
 }
 
 /**
- * Recupera le segnalazioni attive, dalla più recente.
- * @returns {Promise<Array<object>>}
- */
-async function fetchReports() {
-  return fetchAllPages("/reports", new URLSearchParams());
-}
-
-/**
  * Recupera gli Event aggregati (un marker ciascuno), dal più recente, con filtri opzionali.
  * @param {{eventType?: string, status?: string}} [filters]
  * @returns {Promise<Array<object>>}

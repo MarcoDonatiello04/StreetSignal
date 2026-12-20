@@ -1,10 +1,8 @@
-from typing import Generic, Literal, TypeVar
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel
 
 T = TypeVar("T")
-
-SortOrder = Literal["asc", "desc"]
 
 # Limiti di pagina comuni alle liste paginate
 DEFAULT_PAGE_SIZE = 50

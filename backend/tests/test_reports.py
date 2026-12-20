@@ -409,8 +409,8 @@ def test_list_reports_is_paginated(monkeypatch):
 
     captured = {}
 
-    async def fake_page(*, order, limit, continuation_token):
-        captured.update(order=order, limit=limit, token=continuation_token)
+    async def fake_page(*, limit, continuation_token):
+        captured.update(limit=limit, token=continuation_token)
         if continuation_token == "bad":
             raise InvalidContinuationTokenError()
         return [], None
@@ -419,10 +419,9 @@ def test_list_reports_is_paginated(monkeypatch):
     app = FastAPI()
     app.include_router(reports_router.router)
     client = TestClient(app)
-    res = client.get("/reports?order=asc&limit=10&continuationToken=abc")
+    res = client.get("/reports?limit=10&continuationToken=abc")
     assert res.status_code == 200 and res.json() == {"items": [], "continuationToken": None}
-    assert captured == {"order": "asc", "limit": 10, "token": "abc"}
+    assert captured == {"limit": 10, "token": "abc"}
     assert client.get("/reports?continuationToken=bad").status_code == 400
     assert client.get("/reports?limit=0").status_code == 422
     assert client.get("/reports?limit=101").status_code == 422
-    assert client.get("/reports?order=up").status_code == 422

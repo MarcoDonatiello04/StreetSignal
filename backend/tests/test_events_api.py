@@ -56,12 +56,12 @@ def client():
 def test_list_events_response_format_hides_internal_fields(client, monkeypatch):
     captured = {}
 
-    async def fake_get_events_page(event_type=None, status=None, *, order, limit, continuation_token):
-        captured.update(event_type=event_type, status=status, order=order, limit=limit, token=continuation_token)
+    async def fake_get_events_page(event_type=None, status=None, *, limit, continuation_token):
+        captured.update(event_type=event_type, status=status, limit=limit, token=continuation_token)
         return [make_event(users=("a", "b", "c"), reports=4)], "next"
 
     monkeypatch.setattr(events_router, "get_events_page", fake_get_events_page)
-    res = client.get("/events?eventType=accident&status=confirmed&order=asc&limit=20&continuationToken=t1")
+    res = client.get("/events?eventType=accident&status=confirmed&limit=20&continuationToken=t1")
     assert res.status_code == 200
     page = res.json()
     assert page["continuationToken"] == "next"
@@ -74,7 +74,7 @@ def test_list_events_response_format_hides_internal_fields(client, monkeypatch):
     # accident vale 2 ore dall'ultima segnalazione
     assert datetime.fromisoformat(body["expiresAt"]) == LAST + timedelta(hours=2)
     assert captured == {
-        "event_type": "accident", "status": "confirmed", "order": "asc", "limit": 20, "token": "t1",
+        "event_type": "accident", "status": "confirmed", "limit": 20, "token": "t1",
     }
 
 
@@ -88,24 +88,23 @@ def test_list_events_pagination_validation(client, monkeypatch):
     assert client.get("/events?continuationToken=bad").status_code == 400
     assert client.get("/events?limit=0").status_code == 422
     assert client.get("/events?limit=101").status_code == 422
-    assert client.get("/events?order=sideways").status_code == 422
 
 
 @pytest.mark.parametrize(
-    "event_type, status, order, expected",
+    "event_type, status, expected",
     [
-        (None, None, "desc", "SELECT * FROM c ORDER BY c.lastReportedAt DESC"),
-        ("accident", None, "asc",
-         "SELECT * FROM c WHERE c.eventType = @eventType ORDER BY c.eventType ASC, c.lastReportedAt ASC"),
-        (None, "confirmed", "desc",
+        (None, None, "SELECT * FROM c ORDER BY c.lastReportedAt DESC"),
+        ("accident", None,
+         "SELECT * FROM c WHERE c.eventType = @eventType ORDER BY c.eventType DESC, c.lastReportedAt DESC"),
+        (None, "confirmed",
          "SELECT * FROM c WHERE c.status = @status ORDER BY c.status DESC, c.lastReportedAt DESC"),
-        ("accident", "pending", "desc",
+        ("accident", "pending",
          "SELECT * FROM c WHERE c.eventType = @eventType AND c.status = @status "
          "ORDER BY c.eventType DESC, c.status DESC, c.lastReportedAt DESC"),
     ],
 )
-def test_events_page_query_matches_composite_indexes(event_type, status, order, expected):
-    query, _ = events_service.build_events_page_query(event_type, status, order)
+def test_events_page_query_matches_composite_indexes(event_type, status, expected):
+    query, _ = events_service.build_events_page_query(event_type, status)
     assert query == expected
 
 

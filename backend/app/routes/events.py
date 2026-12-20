@@ -7,7 +7,6 @@ from app.schemas.pagination import (
     MAX_CONTINUATION_TOKEN_LENGTH,
     MAX_PAGE_SIZE,
     Page,
-    SortOrder,
 )
 from app.schemas.report import EventType, Report
 from app.services.events_service import (
@@ -32,7 +31,6 @@ def _server_error(detail: str) -> HTTPException:
 async def list_events(
     eventType: EventType | None = None,
     event_status: EventStatus | None = Query(default=None, alias="status"),
-    order: SortOrder = Query(default="desc", description="Ordine per lastReportedAt"),
     limit: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     continuationToken: str | None = Query(default=None, max_length=MAX_CONTINUATION_TOKEN_LENGTH),
 ):
@@ -45,7 +43,6 @@ async def list_events(
         events, next_token = await get_events_page(
             event_type=eventType,
             status=event_status,
-            order=order,
             limit=limit,
             continuation_token=continuationToken,
         )

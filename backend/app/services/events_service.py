@@ -24,7 +24,6 @@ from app.database.cosmos_operations import (
     replace_item,
 )
 from app.schemas.event import Event, combine_severity
-from app.schemas.pagination import SortOrder
 from app.schemas.report import EventType, Report
 
 EventStatus = Literal["pending", "confirmed"]
@@ -282,18 +281,17 @@ async def refresh_expired(events: list[Event], status: EventStatus | None = None
 
 
 def build_events_page_query(
-    event_type: EventType | None, status: EventStatus | None, order: SortOrder
+    event_type: EventType | None, status: EventStatus | None
 ) -> tuple[str, list[dict]]:
     """Query della lista Event ordinata per lastReportedAt.
 
     I campi filtrati con uguaglianza compaiono anche nell'ORDER BY, prima di lastReportedAt,
-    con la stessa direzione: l'ordine non cambia (hanno un solo valore) e Cosmos può usare
+    in ordine decrescente: l'ordine non cambia (hanno un solo valore) e Cosmos può usare
     l'indice composito (filtro..., lastReportedAt) invece di ordinare i documenti dopo averli letti.
     """
     where, parameters = _event_filters(event_type, status)
-    direction = order.upper()
     columns = [c for c, value in (("c.eventType", event_type), ("c.status", status)) if value is not None]
-    order_by = ", ".join(f"{column} {direction}" for column in [*columns, "c.lastReportedAt"])
+    order_by = ", ".join(f"{column} DESC" for column in [*columns, "c.lastReportedAt"])
     return f"SELECT * FROM c{where} ORDER BY {order_by}", parameters
 
 
@@ -301,16 +299,15 @@ async def get_events_page(
     event_type: EventType | None = None,
     status: EventStatus | None = None,
     *,
-    order: SortOrder = "desc",
     limit: int = 50,
     continuation_token: str | None = None,
 ) -> tuple[list[Event], str | None]:
-    """Una pagina di Event, dal più recente (desc) o dal meno recente (asc).
+    """Una pagina di Event, dal più recente.
 
     Una pagina può contenere meno di `limit` Event: quelli con Report scaduti vengono
     ricalcolati e, se non hanno più Report validi, scartati dopo la lettura.
     """
-    query, parameters = build_events_page_query(event_type, status, order)
+    query, parameters = build_events_page_query(event_type, status)
     items, next_token = await query_page(
         query,
         parameters,
