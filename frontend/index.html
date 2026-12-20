@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>StreetSignal — Mappa Segnalazioni Stradali</title>
   <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-  <link rel="stylesheet" href="css/style.css?v=5">
+  <link rel="stylesheet" href="css/style.css?v=6">
 </head>
 <body>
   <div class="app-shell">
@@ -60,17 +60,6 @@
             data-tab="nearby"
           >
             Vicinanze
-          </button>
-          <button
-            type="button"
-            id="tab-btn-new"
-            class="tab-btn"
-            role="tab"
-            aria-selected="false"
-            aria-controls="tab-panel-new"
-            data-tab="new"
-          >
-            Nuova
           </button>
         </nav>
 
@@ -181,21 +170,211 @@
             <div id="nearby-list" class="reports-list"></div>
           </section>
 
-          <!-- TAB 3: Nuova segnalazione -->
-          <section
-            id="tab-panel-new"
-            class="tab-panel"
-            role="tabpanel"
-            aria-labelledby="tab-btn-new"
+        </div>
+      </div>
+    </aside>
+
+    <main class="map-stage" aria-label="Mappa interattiva Azure Maps">
+      <div id="azure-map" class="azure-map"></div>
+
+      <!-- Barra di ricerca e strumenti, centrata in alto, in vetro liquido (@real-human/liquid-glass) -->
+      <div class="map-top-bar" role="region" aria-label="Barra di ricerca e controlli mappa">
+        <glass-element class="top-glass" auto-size radius="22" blur="4" strength="40" depth="8" background-color="rgba(255, 255, 255, 0.55)">
+          <div class="glass-toolbar">
+          <button
+            type="button"
+            id="mobile-sidebar-open"
+            class="mobile-fab"
+            aria-controls="sidebar"
             hidden
           >
-            <div class="panel-header">
-              <div>
-                <h2>Nuova segnalazione</h2>
-                <p class="subtitle">Invia una segnalazione o clicca sulla mappa per le coordinate</p>
-              </div>
-            </div>
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+            <span>Pannello</span>
+          </button>
 
+          <div class="gmaps-search-box" id="top-search-box">
+            <span class="gmaps-search-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"></circle>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+              </svg>
+            </span>
+            <input
+              id="map-search-input"
+              type="text"
+              class="gmaps-search-input"
+              placeholder="Cerca strada o indirizzo su StreetSignal..."
+              autocomplete="off"
+              role="combobox"
+              aria-expanded="false"
+              aria-autocomplete="list"
+              aria-controls="map-search-dropdown"
+            >
+            <button
+              type="button"
+              id="map-search-clear"
+              class="gmaps-search-clear"
+              title="Cancella ricerca"
+              aria-label="Cancella ricerca"
+              hidden
+            >
+              &times;
+            </button>
+            <button
+              type="button"
+              id="map-search-locate"
+              class="gmaps-search-locate"
+              title="Ottieni la mia posizione"
+              aria-label="Ottieni la mia posizione"
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3"></circle>
+                <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+              </svg>
+            </button>
+            <div id="map-search-dropdown" class="autocomplete-dropdown" role="listbox" hidden></div>
+          </div>
+        <div class="map-style-switcher" role="group" aria-label="Stile cartografico">
+          <button
+            type="button"
+            class="style-btn is-active"
+            data-style="road"
+            aria-pressed="true"
+          >
+            Stradale
+          </button>
+          <button
+            type="button"
+            class="style-btn"
+            data-style="satellite"
+            aria-pressed="false"
+          >
+            Satellite
+          </button>
+          <button
+            type="button"
+            class="style-btn"
+            data-style="grayscale_dark"
+            aria-pressed="false"
+          >
+            Scura
+          </button>
+          <span class="style-divider" aria-hidden="true"></span>
+          <button
+            type="button"
+            id="toggle-3d-btn"
+            class="style-btn style-btn-3d"
+            aria-pressed="false"
+            title="Attiva o disattiva visualizzazione 3D"
+          >
+            3D
+          </button>
+        </div>
+            <button type="button" id="new-report-open" class="new-report-btn" aria-label="Nuova segnalazione" aria-controls="new-report-sheet" aria-expanded="false">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
+                <line x1="12" y1="5" x2="12" y2="19"></line>
+                <line x1="5" y1="12" x2="19" y2="12"></line>
+              </svg>
+              <span>Segnala</span>
+            </button>
+          </div>
+        </glass-element>
+      </div>
+
+      <!-- Controlli fotocamera 3D (visibili solo in modalità 3D) -->
+      <div id="map-3d-controls" class="map-3d-controls" role="region" aria-label="Controlli visuale 3D" hidden>
+        <div class="map-3d-row">
+          <label for="map-pitch-range" class="map-3d-label">
+            Inclinazione <span id="map-pitch-value">52°</span>
+          </label>
+          <input
+            id="map-pitch-range"
+            type="range"
+            min="0"
+            max="65"
+            step="1"
+            value="52"
+            class="map-3d-slider"
+          >
+        </div>
+        <div class="map-3d-actions">
+          <button type="button" id="map-rotate-left-btn" class="map-3d-btn" title="Ruota a sinistra (-30°)" aria-label="Ruota a sinistra">
+            ↺ -30°
+          </button>
+          <button type="button" id="map-rotate-right-btn" class="map-3d-btn" title="Ruota a destra (+30°)" aria-label="Ruota a destra">
+            ↻ +30°
+          </button>
+          <button type="button" id="map-reset-2d-btn" class="map-3d-btn is-primary" title="Ripristina visualizzazione 2D">
+            Ripristina 2D
+          </button>
+        </div>
+      </div>
+
+      <!-- Azioni rapide mappa -->
+      <div class="map-quick-actions">
+        <button
+          type="button"
+          id="map-locate-btn"
+          class="map-action-btn"
+          title="Centra sulla mia posizione"
+          aria-label="Centra sulla mia posizione"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"></circle>
+            <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
+          </svg>
+        </button>
+        <button
+          type="button"
+          id="map-fit-btn"
+          class="map-action-btn"
+          title="Inquadra tutte le segnalazioni"
+          aria-label="Inquadra tutte le segnalazioni"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
+          </svg>
+        </button>
+      </div>
+
+      <!-- Legenda gravità -->
+      <div class="map-legend" aria-label="Legenda gravità segnalazioni">
+        <span class="legend-item"><span class="legend-dot dot-high"></span>Alta</span>
+        <span class="legend-item"><span class="legend-dot dot-medium"></span>Media</span>
+        <span class="legend-item"><span class="legend-dot dot-low"></span>Bassa</span>
+      </div>
+
+      <!-- Nuova segnalazione: pannello che sale dal basso (non modale: la mappa resta cliccabile) -->
+      <section
+        id="new-report-sheet"
+        class="bottom-sheet"
+        role="dialog"
+        aria-labelledby="new-report-title"
+        hidden
+      >
+        <button type="button" id="sheet-handle" class="sheet-handle" aria-label="Riduci o espandi il pannello" aria-expanded="true">
+          <span aria-hidden="true"></span>
+        </button>
+        <div class="sheet-header">
+          <div>
+            <h2 id="new-report-title">Nuova segnalazione</h2>
+            <p class="subtitle">Tocca la mappa per scegliere il punto, oppure usa la tua posizione</p>
+          </div>
+          <button type="button" id="sheet-close" class="icon-btn" aria-label="Chiudi">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+              <line x1="18" y1="6" x2="6" y2="18"></line>
+              <line x1="6" y1="6" x2="18" y2="18"></line>
+            </svg>
+          </button>
+        </div>
+        <div class="sheet-body">
             <form id="report-form" class="report-form" novalidate>
               <div class="field">
                 <label for="eventType">Tipo evento <span aria-hidden="true">*</span></label>
@@ -331,180 +510,8 @@
               <p id="response-message" class="response-message"></p>
               <dl class="response-details" id="response-details"></dl>
             </section>
-          </section>
         </div>
-      </div>
-    </aside>
-
-    <main class="map-stage" aria-label="Mappa interattiva Azure Maps">
-      <div id="azure-map" class="azure-map"></div>
-
-      <!-- Barra orizzontale superiore stile Google Maps -->
-      <div class="map-top-bar" role="region" aria-label="Barra di ricerca e controlli mappa">
-        <div class="map-top-left">
-          <button
-            type="button"
-            id="mobile-sidebar-open"
-            class="mobile-fab"
-            aria-controls="sidebar"
-            hidden
-          >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="3" y1="6" x2="21" y2="6"></line>
-              <line x1="3" y1="12" x2="21" y2="12"></line>
-              <line x1="3" y1="18" x2="21" y2="18"></line>
-            </svg>
-            <span>Pannello</span>
-          </button>
-
-          <div class="gmaps-search-box" id="top-search-box">
-            <span class="gmaps-search-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="8"></circle>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-              </svg>
-            </span>
-            <input
-              id="map-search-input"
-              type="text"
-              class="gmaps-search-input"
-              placeholder="Cerca strada o indirizzo su StreetSignal..."
-              autocomplete="off"
-              role="combobox"
-              aria-expanded="false"
-              aria-autocomplete="list"
-              aria-controls="map-search-dropdown"
-            >
-            <button
-              type="button"
-              id="map-search-clear"
-              class="gmaps-search-clear"
-              title="Cancella ricerca"
-              aria-label="Cancella ricerca"
-              hidden
-            >
-              &times;
-            </button>
-            <button
-              type="button"
-              id="map-search-locate"
-              class="gmaps-search-locate"
-              title="Ottieni la mia posizione"
-              aria-label="Ottieni la mia posizione"
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3"></circle>
-                <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
-              </svg>
-            </button>
-            <div id="map-search-dropdown" class="autocomplete-dropdown" role="listbox" hidden></div>
-          </div>
-        </div>
-
-        <!-- Selettore stile cartografico in alto a destra -->
-        <div class="map-style-switcher" role="group" aria-label="Stile cartografico">
-          <button
-            type="button"
-            class="style-btn is-active"
-            data-style="road"
-            aria-pressed="true"
-          >
-            Stradale
-          </button>
-          <button
-            type="button"
-            class="style-btn"
-            data-style="satellite"
-            aria-pressed="false"
-          >
-            Satellite
-          </button>
-          <button
-            type="button"
-            class="style-btn"
-            data-style="grayscale_dark"
-            aria-pressed="false"
-          >
-            Scura
-          </button>
-          <span class="style-divider" aria-hidden="true"></span>
-          <button
-            type="button"
-            id="toggle-3d-btn"
-            class="style-btn style-btn-3d"
-            aria-pressed="false"
-            title="Attiva o disattiva visualizzazione 3D"
-          >
-            3D
-          </button>
-        </div>
-      </div>
-
-      <!-- Controlli fotocamera 3D (visibili solo in modalità 3D) -->
-      <div id="map-3d-controls" class="map-3d-controls" role="region" aria-label="Controlli visuale 3D" hidden>
-        <div class="map-3d-row">
-          <label for="map-pitch-range" class="map-3d-label">
-            Inclinazione <span id="map-pitch-value">52°</span>
-          </label>
-          <input
-            id="map-pitch-range"
-            type="range"
-            min="0"
-            max="65"
-            step="1"
-            value="52"
-            class="map-3d-slider"
-          >
-        </div>
-        <div class="map-3d-actions">
-          <button type="button" id="map-rotate-left-btn" class="map-3d-btn" title="Ruota a sinistra (-30°)" aria-label="Ruota a sinistra">
-            ↺ -30°
-          </button>
-          <button type="button" id="map-rotate-right-btn" class="map-3d-btn" title="Ruota a destra (+30°)" aria-label="Ruota a destra">
-            ↻ +30°
-          </button>
-          <button type="button" id="map-reset-2d-btn" class="map-3d-btn is-primary" title="Ripristina visualizzazione 2D">
-            Ripristina 2D
-          </button>
-        </div>
-      </div>
-
-      <!-- Azioni rapide mappa -->
-      <div class="map-quick-actions">
-        <button
-          type="button"
-          id="map-locate-btn"
-          class="map-action-btn"
-          title="Centra sulla mia posizione"
-          aria-label="Centra sulla mia posizione"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"></circle>
-            <path d="M12 2v3m0 14v3M2 12h3m14 0h3"></path>
-          </svg>
-        </button>
-        <button
-          type="button"
-          id="map-fit-btn"
-          class="map-action-btn"
-          title="Inquadra tutte le segnalazioni"
-          aria-label="Inquadra tutte le segnalazioni"
-        >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="15 3 21 3 21 9"></polyline>
-            <polyline points="9 21 3 21 3 15"></polyline>
-            <line x1="21" y1="3" x2="14" y2="10"></line>
-            <line x1="3" y1="21" x2="10" y2="14"></line>
-          </svg>
-        </button>
-      </div>
-
-      <!-- Legenda gravità -->
-      <div class="map-legend" aria-label="Legenda gravità segnalazioni">
-        <span class="legend-item"><span class="legend-dot dot-high"></span>Alta</span>
-        <span class="legend-item"><span class="legend-dot dot-medium"></span>Media</span>
-        <span class="legend-item"><span class="legend-dot dot-low"></span>Bassa</span>
-      </div>
+      </section>
 
       <!-- Avviso Azure Maps (visibile se il token Entra ID non è disponibile) -->
       <div id="map-config-banner" class="map-config-banner" role="alert" hidden>
@@ -517,10 +524,11 @@
   </div>
 
   <script src="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.js"></script>
+  <script type="module" src="js/vendor/liquid-glass/liquid-glass.es.js"></script>
   <script defer src="js/reports.js?v=6"></script>
   <script defer src="js/map.js?v=6"></script>
   <script defer src="js/location.js?v=6"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
-  <script defer src="js/app.js?v=5"></script>
+  <script defer src="js/app.js?v=6"></script>
 </body>
 </html>

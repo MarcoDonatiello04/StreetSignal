@@ -34,8 +34,11 @@ const tabButtons = document.querySelectorAll(".tab-btn[data-tab]");
 const tabPanels = {
   reports: document.getElementById("tab-panel-reports"),
   nearby: document.getElementById("tab-panel-nearby"),
-  new: document.getElementById("tab-panel-new"),
 };
+const newReportSheet = document.getElementById("new-report-sheet");
+const newReportOpenBtn = document.getElementById("new-report-open");
+const sheetHandleBtn = document.getElementById("sheet-handle");
+const sheetCloseBtn = document.getElementById("sheet-close");
 const severityFilterChips = document.querySelectorAll(".filter-chip[data-severity-filter]");
 const styleButtons = document.querySelectorAll(".style-btn[data-style]");
 const toggle3DBtn = document.getElementById("toggle-3d-btn");
@@ -394,6 +397,44 @@ sidebarToggleBtn.addEventListener("click", () => {
   setSidebarCollapsed(!isCollapsed);
 });
 
+/* --- Pannello "Nuova segnalazione" dal basso --- */
+function isNewReportSheetOpen() {
+  return !newReportSheet.hidden;
+}
+
+function setSheetCollapsed(collapsed) {
+  newReportSheet.classList.toggle("is-collapsed", collapsed);
+  sheetHandleBtn.setAttribute("aria-expanded", String(!collapsed));
+}
+
+function openNewReportSheet() {
+  newReportSheet.hidden = false;
+  setSheetCollapsed(false);
+  newReportOpenBtn.setAttribute("aria-expanded", "true");
+  // Sul telefono il pannello laterale coprirebbe la mappa su cui si sceglie il punto
+  if (window.matchMedia("(max-width: 860px)").matches) {
+    setSidebarCollapsed(true);
+  }
+  eventTypeSelect.focus();
+}
+
+function closeNewReportSheet() {
+  newReportSheet.hidden = true;
+  newReportOpenBtn.setAttribute("aria-expanded", "false");
+  newReportOpenBtn.focus();
+}
+
+newReportOpenBtn.addEventListener("click", () =>
+  isNewReportSheetOpen() ? closeNewReportSheet() : openNewReportSheet()
+);
+sheetCloseBtn.addEventListener("click", closeNewReportSheet);
+sheetHandleBtn.addEventListener("click", () =>
+  setSheetCollapsed(!newReportSheet.classList.contains("is-collapsed"))
+);
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && isNewReportSheetOpen()) closeNewReportSheet();
+});
+
 if (mobileSidebarOpenBtn) {
   mobileSidebarOpenBtn.addEventListener("click", () => {
     setSidebarCollapsed(false);
@@ -557,7 +598,7 @@ window.StreetSignalAutocomplete.attach({
     if (window.StreetSignalMap) {
       window.StreetSignalMap.centerOn(place.longitude, place.latitude, 16);
     }
-    if (activeTab === "new") {
+    if (isNewReportSheetOpen()) {
       latitudeInput.value = place.latitude.toFixed(6);
       longitudeInput.value = place.longitude.toFixed(6);
       roadNameInput.value = place.streetName || place.label;
@@ -743,7 +784,7 @@ refreshReportsBtn.addEventListener("click", () => loadReports({ silent: false })
   if (window.StreetSignalMap) {
     await window.StreetSignalMap.init({
       onMapClick: ({ latitude, longitude }) => {
-        if (activeTab === "new") {
+        if (isNewReportSheetOpen()) {
           latitudeInput.value = latitude.toFixed(6);
           longitudeInput.value = longitude.toFixed(6);
         } else if (activeTab === "nearby") {
