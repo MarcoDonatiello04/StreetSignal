@@ -72,10 +72,24 @@ class FakeCosmos:
         self.data[container_name][key] = self._stamp(dict(item))
         return dict(self.data[container_name][key])
 
-    async def delete_item(self, item_id, partition_key, container_name="reports"):
+    async def delete_item(self, item_id, partition_key, container_name="reports", etag=None):
         self._check("delete", container_name)
-        if self.data[container_name].pop((partition_key, item_id), None) is None:
+        current = self.data[container_name].get((partition_key, item_id))
+        if current is None:
             raise CosmosResourceNotFoundError(message="Not found")
+        if etag is not None and current["_etag"] != etag:
+            self.etag_conflicts += 1
+            raise CosmosAccessConditionFailedError(message="Precondition failed")
+        del self.data[container_name][(partition_key, item_id)]
+
+    async def query_items(self, query, parameters=None, container_name="reports", **kwargs):
+        params = {p["name"]: p["value"] for p in parameters or []}
+        docs = list(self.data[container_name].values())
+        if "@eventId" in params:
+            docs = [d for d in docs if d.get("eventId") == params["@eventId"]]
+        if "@id" in params:
+            docs = [d for d in docs if d.get("id") == params["@id"]]
+        return [dict(d) for d in docs]
 
     async def patch_item(self, item_id, partition_key, operations, container_name="reports"):
         self._check("patch", container_name)
@@ -106,9 +120,9 @@ class FakeCosmos:
 @pytest.fixture
 def db(monkeypatch):
     fake = FakeCosmos()
-    for name in ("create_item", "delete_item", "patch_item"):
+    for name in ("create_item", "delete_item", "patch_item", "query_items", "replace_item"):
         monkeypatch.setattr(assoc, name, getattr(fake, name))
-    for name in ("get_items_by_geocells", "get_item", "replace_item"):
+    for name in ("get_items_by_geocells", "get_item", "replace_item", "delete_item", "query_items"):
         monkeypatch.setattr(events_service, name, getattr(fake, name))
     return fake
 
@@ -316,11 +330,6 @@ def test_recalculate_event_rebuilds_from_valid_reports(db, monkeypatch):
     # Il Report "high" scade (TTL): somme e contatori salvati sono ora incoerenti
     del db.data["reports"][next(k for k, v in db.data["reports"].items() if v["severity"] == "high")]
 
-    async def fake_query_items(query, parameters=None, container_name="reports", **kw):
-        event_id = parameters[0]["value"]
-        return [dict(d) for d in db.data[container_name].values() if d.get("eventId") == event_id]
-
-    monkeypatch.setattr(events_service, "query_items", fake_query_items)
     rebuilt = asyncio.run(events_service.recalculate_event(event["id"], event["geoCell"]))
 
     c_lon, c_lat = c.location.coordinates
@@ -333,17 +342,15 @@ def test_recalculate_event_rebuilds_from_valid_reports(db, monkeypatch):
     assert rebuilt.firstReportedAt == a.createdAt and rebuilt.lastReportedAt == c.createdAt
 
 
-def test_recalculate_event_without_reports_changes_nothing(db, monkeypatch):
+def test_recalculate_event_without_reports_deletes_it(db):
+    # Es. Event rimasto orfano perché la compensazione è fallita: il ricalcolo lo rimuove
     submit(LAT, LON)
     [event] = db.events()
     db.data["reports"].clear()
-
-    async def no_reports(*args, **kwargs):
-        return []
-
-    monkeypatch.setattr(events_service, "query_items", no_reports)
     assert asyncio.run(events_service.recalculate_event(event["id"], event["geoCell"])) is None
-    assert db.events() == [event]
+    assert db.events() == []
+    # Idempotente: un secondo ricalcolo su un Event già rimosso non fallisce
+    assert asyncio.run(events_service.recalculate_event(event["id"], event["geoCell"])) is None
 
 
 # --- Utenti distinti (EventParticipants) --------------------------------------
@@ -445,3 +452,147 @@ def test_participants_recovery_after_partial_update(db):
     [event] = db.events()
     assert event["uniqueReporterCount"] == 3 and event["status"] == "confirmed"
     assert event["reportCount"] == 3
+
+
+
+# --- Coerenza generale e ritiro delle segnalazioni ----------------------------
+
+
+def assert_consistent(db):
+    """Ogni Report attivo punta a un Event esistente e ogni Event rispecchia i suoi Report."""
+    events = {e["id"]: e for e in db.events()}
+    active = [r for r in db.reports() if not r.get("withdrawnAt")]
+    for r in active:
+        assert r["eventId"] in events, f"Report {r['id']} senza Event"
+    for event_id, e in events.items():
+        mine = [r for r in active if r["eventId"] == event_id]
+        assert e["reportCount"] == len(mine)
+        assert sorted(e["reportIds"]) == sorted(r["id"] for r in mine)
+        assert sorted(e["countedUserIds"]) == sorted({r["userId"] for r in mine})
+        assert e["latitudeSum"] == pytest.approx(sum(r["location"]["coordinates"][1] for r in mine))
+        assert e["status"] == ("confirmed" if len(e["countedUserIds"]) >= 3 else "pending")
+
+
+def withdraw(report_id, user):
+    return asyncio.run(assoc.withdraw_report(report_id, user))
+
+
+def test_concurrent_first_reports_always_point_to_existing_events(db):
+    async def both():
+        data = ReportCreate(
+            eventType="accident", severity="high", location=GeoJSONPoint(coordinates=(LON, LAT))
+        )
+        return await asyncio.gather(
+            assoc.submit_report(data, "alice"), assoc.submit_report(data, "bob")
+        )
+
+    r1, r2 = asyncio.run(both())
+    # Limite noto: due primi Report simultanei possono creare due Event, ma mai Report orfani
+    assert {r1.eventId, r2.eventId} <= {e["id"] for e in db.events()}
+    assert_consistent(db)
+
+
+def test_withdraw_updates_counts_mean_and_confirmation(db):
+    a = submit(LAT, LON, user="alice")
+    b = submit(*offset(LAT, LON, north_m=10), user="bob")
+    c = submit(*offset(LAT, LON, east_m=10), user="carol")
+    [event] = db.events()
+    assert event["status"] == "confirmed"
+
+    withdrawn = withdraw(c.id, "carol")
+    assert withdrawn.withdrawnAt is not None
+    [event] = db.events()
+    assert event["reportCount"] == 2 and event["uniqueReporterCount"] == 2
+    assert event["status"] == "pending"
+    b_lon, b_lat = b.location.coordinates
+    assert event["location"]["coordinates"] == pytest.approx([(LON + b_lon) / 2, (LAT + b_lat) / 2])
+    assert_consistent(db)
+    assert a.eventId == event["id"]
+
+
+def test_withdrawn_report_no_longer_blocks_or_joins_aggregation(db):
+    a = submit(LAT, LON, user="alice")
+    b = submit(*offset(LAT, LON, east_m=25), user="bob")
+    assert b.eventId == a.eventId
+    # Con A attivo, C (45 m da A) non può entrare; ritirato A, C dista 20 m da B ed entra
+    withdraw(a.id, "alice")
+    c = submit(*offset(LAT, LON, east_m=45), user="carol")
+    assert c.eventId == a.eventId
+    assert_consistent(db)
+
+
+def test_withdraw_one_of_two_reports_of_same_user_keeps_user_counted(db):
+    a1 = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="alice")
+    submit(*offset(LAT, LON, north_m=5), user="bob")
+    withdraw(a1.id, "alice")
+    [event] = db.events()
+    assert event["reportCount"] == 2 and sorted(event["countedUserIds"]) == ["alice", "bob"]
+    assert_consistent(db)
+
+
+def test_withdraw_last_report_removes_event(db):
+    a = submit(LAT, LON, user="alice")
+    withdraw(a.id, "alice")
+    assert db.events() == []
+    # Il documento resta per storico, marcato come ritirato
+    assert db.reports()[0]["withdrawnAt"]
+
+
+def test_withdraw_only_by_author_and_existing_report(db):
+    a = submit(LAT, LON, user="alice")
+    with pytest.raises(assoc.ReportOwnershipError):
+        withdraw(a.id, "mallory")
+    with pytest.raises(assoc.ReportNotFoundError):
+        withdraw("missing", "alice")
+    assert db.reports()[0].get("withdrawnAt") is None
+
+
+def test_withdraw_is_idempotent_and_recovers_after_failed_recalculation(db):
+    submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="bob")
+    c = submit(*offset(LAT, LON, north_m=5), user="carol")
+    db.fail.add(("replace", "events"))
+    with pytest.raises(RuntimeError):
+        withdraw(c.id, "carol")
+    # Report già ritirato ma Event non riallineato: stato incoerente ma recuperabile
+    [event] = db.events()
+    assert event["status"] == "confirmed"
+    db.fail.clear()
+    withdraw(c.id, "carol")
+    withdraw(c.id, "carol")
+    [event] = db.events()
+    assert event["status"] == "pending" and event["reportCount"] == 2
+    assert_consistent(db)
+
+
+def test_recalculation_does_not_lose_concurrent_association(db):
+    a = submit(LAT, LON, user="alice")
+    submit(*offset(LAT, LON, east_m=5), user="bob")
+    c = submit(*offset(LAT, LON, north_m=5), user="carol")
+
+    async def withdraw_and_attach():
+        data = ReportCreate(
+            eventType="accident", severity="low",
+            location=GeoJSONPoint(coordinates=offset(LAT, LON, east_m=-5)[::-1]),
+        )
+        return await asyncio.gather(
+            assoc.withdraw_report(c.id, "carol"), assoc.submit_report(data, "dave")
+        )
+
+    _, d = asyncio.run(withdraw_and_attach())
+    assert d.eventId == a.eventId
+    [event] = db.events()
+    assert event["reportCount"] == 3
+    assert sorted(event["countedUserIds"]) == ["alice", "bob", "dave"]
+    assert_consistent(db)
+
+
+def test_full_scenario_stays_consistent(db):
+    ids = []
+    for i, (n, e) in enumerate([(0, 0), (5, 0), (0, 5), (200, 0), (205, 0), (0, 400)]):
+        ids.append(submit(*offset(LAT, LON, north_m=n, east_m=e), user=f"u{i % 4}"))
+    submit(*offset(LAT, LON, east_m=3), user="u0", event_type="roadworks")
+    withdraw(ids[1].id, "u1")
+    assert len(db.events()) == 4
+    assert_consistent(db)

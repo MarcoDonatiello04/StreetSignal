@@ -233,18 +233,32 @@ async def patch_item(
         raise
 
 
-async def delete_item(item_id: str, partition_key: str, container_name: str = "reports"):
-    """Elimina un documento tramite ID e partition key e registra le RU consumate."""
+async def delete_item(
+    item_id: str,
+    partition_key: str,
+    container_name: str = "reports",
+    etag: str | None = None,
+):
+    """Elimina un documento tramite ID e partition key e registra le RU consumate.
+
+    Con `etag` elimina solo se il documento non è cambiato, altrimenti solleva 412.
+    """
     container = get_container(container_name)
     hook = CosmosMetricsHook("DELETE")
+    conditional = (
+        {"etag": etag, "match_condition": MatchConditions.IfNotModified} if etag else {}
+    )
 
     try:
         await container.delete_item(
             item=item_id,
             partition_key=partition_key,
             response_hook=hook,
+            **conditional,
         )
         log_crud_metrics("DELETE", hook, partition_key=partition_key)
+    except CosmosAccessConditionFailedError:
+        raise
     except Exception:
         logger.exception("Errore durante l'eliminazione dell'item su Cosmos DB")
         raise

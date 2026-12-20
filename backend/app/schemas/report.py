@@ -97,5 +97,8 @@ class Report(ReportCreate):
     eventId: str = Field(min_length=1)
     geoCell: str
     createdAt: datetime
+    # Valorizzato quando l'autore ritira la segnalazione: da quel momento non conta più
+    # per l'aggregazione, i conteggi e la posizione dell'Event (il documento resta per storico)
+    withdrawnAt: datetime | None = None
 
     ttl: int = Field(gt=0)

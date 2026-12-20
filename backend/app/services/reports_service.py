@@ -75,10 +75,16 @@ def parse_report_item(item: dict) -> Report | None:
     return Report.model_validate(cleaned)
 
 
+def parse_active_reports(items: list[dict]) -> list[Report]:
+    """Report validi per l'aggregazione: esclude documenti legacy e segnalazioni ritirate."""
+    reports = (parse_report_item(item) for item in items)
+    return [r for r in reports if r is not None and r.withdrawnAt is None]
+
+
 async def get_reports() -> list[Report]:
-    """Recupera tutte le segnalazioni presenti su Cosmos DB e le valida come Report."""
+    """Recupera le segnalazioni attive presenti su Cosmos DB."""
     items = await query_items("SELECT * FROM c")
-    return [r for r in map(parse_report_item, items) if r is not None]
+    return parse_active_reports(items)
 
 
 async def get_report_by_id(report_id: str) -> Report | None:
@@ -111,7 +117,7 @@ async def get_nearby_reports(
     nearby: list[tuple[float, Report]] = []
     for item in items:
         report = parse_report_item(item)
-        if report is None:
+        if report is None or report.withdrawnAt is not None:
             continue
         rep_lon, rep_lat = report.location.coordinates
         # Calcola la distanza effettiva (Haversine) tra utente e segnalazione

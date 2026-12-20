@@ -33,7 +33,11 @@ class Event(BaseModel):
     # Somme delle coordinate originali dei Report: la media si aggiorna senza rileggerli
     latitudeSum: float
     longitudeSum: float
-    reportCount: int = Field(ge=1)
+    # Report già applicati a somme e contatori. Rende idempotente l'aggiornamento per Report:
+    # se un ricalcolo completo ha già incluso un Report, l'aggiornamento incrementale dello
+    # stesso Report (ancora in corso) non lo conta una seconda volta.
+    # shortcut: lista non limitata come countedUserIds; adeguata a decine/centinaia di Report
+    reportIds: list[str] = Field(min_length=1)
     # Utenti già conteggiati in uniqueReporterCount. Sta nello stesso documento del contatore,
     # così "conta l'utente una sola volta" e "aggiorna il contatore" avvengono nella stessa
     # scrittura condizionata dall'ETag e restano idempotenti anche dopo errori parziali.
@@ -58,6 +62,12 @@ class Event(BaseModel):
             )
         )
 
+    # Derivato da reportIds: un valore letto da Cosmos viene ignorato e ricalcolato
+    @computed_field
+    @property
+    def reportCount(self) -> int:
+        return len(self.reportIds)
+
     # Derivato da countedUserIds: un valore letto da Cosmos viene ignorato e ricalcolato
     @computed_field
     @property
@@ -76,6 +86,8 @@ class Event(BaseModel):
     def check_counters_and_dates(self):
         if len(set(self.countedUserIds)) != len(self.countedUserIds):
             raise ValueError("countedUserIds contiene utenti duplicati")
+        if len(set(self.reportIds)) != len(self.reportIds):
+            raise ValueError("reportIds contiene Report duplicati")
         if self.uniqueReporterCount > self.reportCount:
             raise ValueError("uniqueReporterCount non può superare reportCount")
         if self.lastReportedAt < self.firstReportedAt:

@@ -32,7 +32,7 @@ def make_event(event_id="e1", lat=LAT, lon=LON, users=("u1",), reports=None, eve
         "severity": "high",
         "latitudeSum": lat * reports,
         "longitudeSum": lon * reports,
-        "reportCount": reports,
+        "reportIds": [f"r{i}" for i in range(reports)],
         "countedUserIds": list(users),
         "firstReportedAt": "2026-12-13T10:00:00Z",
         "lastReportedAt": "2026-12-13T10:05:00Z",

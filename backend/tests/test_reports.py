@@ -353,3 +353,42 @@ def test_post_report_passes_user_header_to_association_service(monkeypatch):
     assert client.post("/reports", json=body, headers={"X-User-Id": "a/b"}).status_code == 422
     # eventId è assegnato dal server
     assert client.post("/reports", json={**body, "eventId": "x"}).status_code == 422
+
+
+def test_withdraw_route_maps_errors(monkeypatch):
+    from app.services.event_association_service import ReportNotFoundError, ReportOwnershipError
+
+    async def fake_withdraw(report_id, user_id):
+        if report_id == "missing":
+            raise ReportNotFoundError(report_id)
+        if user_id != "owner":
+            raise ReportOwnershipError(report_id)
+        report = create_report(
+            ReportCreate(eventType="accident", severity="high",
+                         location=GeoJSONPoint(coordinates=[14.2681, 40.8518])),
+            user_id="owner", event_id="e1",
+        )
+        return report.model_copy(update={"withdrawnAt": report.createdAt})
+
+    monkeypatch.setattr(reports_router, "withdraw_report", fake_withdraw)
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+    assert client.post("/reports/missing/withdraw", headers={"X-User-Id": "owner"}).status_code == 404
+    assert client.post("/reports/r1/withdraw", headers={"X-User-Id": "other"}).status_code == 403
+    res = client.post("/reports/r1/withdraw", headers={"X-User-Id": "owner"})
+    assert res.status_code == 200 and res.json()["withdrawnAt"]
+
+
+def test_withdrawn_reports_are_hidden_from_lists(monkeypatch):
+    base = {
+        "userId": "u1", "eventId": "e1", "geoCell": "sr60ks", "createdAt": "2026-12-13T00:00:00Z",
+        "ttl": 3600, "eventType": "accident", "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+
+    async def fake_query_items(query, parameters=None):
+        return [{**base, "id": "active"}, {**base, "id": "gone", "withdrawnAt": "2026-12-13T01:00:00Z"}]
+
+    monkeypatch.setattr(reports_service, "query_items", fake_query_items)
+    assert [r.id for r in asyncio.run(reports_service.get_reports())] == ["active"]

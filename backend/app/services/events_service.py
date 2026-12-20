@@ -13,6 +13,7 @@ from app.core.config import (
     GEOCELL_PRECISION,
 )
 from app.database.cosmos_operations import (
+    delete_item,
     get_item,
     get_items_by_geocells,
     query_items,
@@ -22,7 +23,7 @@ from app.schemas.event import Event, combine_severity
 from app.schemas.report import EventType, Report
 
 EventStatus = Literal["pending", "confirmed"]
-from app.services.reports_service import parse_report_item
+from app.services.reports_service import parse_active_reports
 from app.utils.geohash_utils import get_search_geohashes, haversine_distance_m
 
 logger = logging.getLogger(__name__)
@@ -97,9 +98,8 @@ async def get_reports_by_event(
         container_name="reports",
     )
     grouped: dict[str, list[Report]] = {event_id: [] for event_id in event_ids}
-    for item in items:
-        report = parse_report_item(item)
-        if report is not None and report.eventId in grouped:
+    for report in parse_active_reports(items):
+        if report.eventId in grouped:
             grouped[report.eventId].append(report)
     return grouped
 
@@ -111,6 +111,8 @@ def add_report_to_event(event: Event, report: Report, now: datetime) -> Event:
     L'utente entra nel conteggio solo se non c'è già: riapplicare la stessa modifica
     (retry dopo 412, richieste concorrenti dello stesso utente) non lo conta due volte.
     """
+    if report.id in event.reportIds:
+        return event  # già incluso (ricalcolo completo concorrente o retry): nessun doppio conteggio
     longitude, latitude = report.location.coordinates
     counted = event.countedUserIds
     if report.userId not in counted:
@@ -119,7 +121,7 @@ def add_report_to_event(event: Event, report: Report, now: datetime) -> Event:
         **event.model_dump(),
         "latitudeSum": event.latitudeSum + latitude,
         "longitudeSum": event.longitudeSum + longitude,
-        "reportCount": event.reportCount + 1,
+        "reportIds": [*event.reportIds, report.id],
         "countedUserIds": counted,
         "severity": combine_severity(event.severity, report.severity),
         "lastReportedAt": max(event.lastReportedAt, report.createdAt),
@@ -142,7 +144,7 @@ def rebuild_event_from_reports(event: Event, reports: list[Report], now: datetim
         **event.model_dump(),
         "latitudeSum": sum(r.location.coordinates[1] for r in reports),
         "longitudeSum": sum(r.location.coordinates[0] for r in reports),
-        "reportCount": len(reports),
+        "reportIds": [r.id for r in reports],
         "countedUserIds": sorted({r.userId for r in reports}),
         "severity": severity,
         "firstReportedAt": min(r.createdAt for r in reports),
@@ -152,17 +154,19 @@ def rebuild_event_from_reports(event: Event, reports: list[Report], now: datetim
 
 
 async def _update_event(event_id: str, geo_cell: str, change) -> Event | None:
-    """Legge l'Event, applica `change(event) -> Event | None` e lo salva con controllo ETag.
+    """Legge l'Event, applica `await change(event) -> Event | None` e lo salva con controllo ETag.
 
     Su 412 (Event modificato da un'altra richiesta) rilegge e riapplica la modifica, così
-    nessun aggiornamento concorrente viene sovrascritto.
+    nessun aggiornamento concorrente viene sovrascritto. Se `change` restituisce None
+    l'Event non ha più Report validi e viene eliminato, sempre condizionato dall'ETag.
     """
     for attempt in range(1, EVENT_UPDATE_MAX_ATTEMPTS + 1):
         doc = await get_item(event_id, geo_cell, container_name="events")
-        updated = change(Event.model_validate(doc))
-        if updated is None:
-            return None
+        updated = await change(Event.model_validate(doc))
         try:
+            if updated is None:
+                await delete_item(event_id, geo_cell, container_name="events", etag=doc["_etag"])
+                return None
             saved = await replace_item(
                 updated.model_dump(mode="json"), doc["_etag"], container_name="events"
             )
@@ -175,29 +179,34 @@ async def _update_event(event_id: str, geo_cell: str, change) -> Event | None:
 async def update_event_with_report(event_id: str, geo_cell: str, report: Report) -> Event:
     """Aggiorna l'Event dopo l'associazione di un Report, gestendo la concorrenza con gli ETag."""
     now = datetime.now(timezone.utc)
-    return await _update_event(
-        event_id, geo_cell, lambda event: add_report_to_event(event, report, now)
-    )
+
+    async def change(event: Event) -> Event:
+        return add_report_to_event(event, report, now)
+
+    return await _update_event(event_id, geo_cell, change)
 
 
 async def recalculate_event(event_id: str, geo_cell: str) -> Event | None:
-    """Ricalcolo completo di un Event dai suoi Report validi, per correggere inconsistenze.
+    """Ricalcolo completo di un Event dai suoi Report validi (non ritirati).
 
-    Usa una query cross-partition su Reports (eventId): adatta a correzioni puntuali,
-    non al percorso di creazione. Se non restano Report validi l'Event non viene modificato.
+    Serve dopo il ritiro di una segnalazione e per correggere inconsistenze lasciate da
+    errori parziali. I Report vengono riletti a ogni tentativo, DOPO aver letto l'Event:
+    un'associazione concorrente scrive il proprio Report prima di aggiornare l'Event, quindi
+    o compare in questa lettura o cambia l'ETag e forza un nuovo tentativo.
+    Se non restano Report validi l'Event viene eliminato e la funzione restituisce None.
+    Usa una query cross-partition su Reports (eventId): adatta a operazioni puntuali.
     """
-    items = await query_items(
-        "SELECT * FROM c WHERE c.eventId = @eventId",
-        parameters=[{"name": "@eventId", "value": event_id}],
-        container_name="reports",
-    )
-    reports = [r for r in map(parse_report_item, items) if r is not None]
     now = datetime.now(timezone.utc)
-    result = await _update_event(
-        event_id, geo_cell, lambda event: rebuild_event_from_reports(event, reports, now)
-    )
+
+    async def change(event: Event) -> Event | None:
+        return rebuild_event_from_reports(event, await get_event_reports(event_id), now)
+
+    try:
+        result = await _update_event(event_id, geo_cell, change)
+    except CosmosResourceNotFoundError:
+        return None
     if result is None:
-        logger.warning("Event %s senza Report validi: nessun ricalcolo eseguito", event_id)
+        logger.info("Event %s senza Report validi: eliminato", event_id)
     return result
 
 
@@ -269,6 +278,6 @@ async def get_event_reports(event_id: str) -> list[Report]:
         parameters=[{"name": "@eventId", "value": event_id}],
         container_name="reports",
     )
-    reports = [r for r in map(parse_report_item, items) if r is not None]
+    reports = parse_active_reports(items)
     reports.sort(key=lambda r: r.createdAt, reverse=True)
     return reports

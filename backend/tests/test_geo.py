@@ -34,7 +34,7 @@ def _event(event_id, lat, lon, event_type="accident"):
         "severity": "high",
         "latitudeSum": lat,
         "longitudeSum": lon,
-        "reportCount": 1,
+        "reportIds": ["r1"],
         "countedUserIds": ["u1"],
         "firstReportedAt": "2026-12-13T10:00:00Z",
         "lastReportedAt": "2026-12-13T10:00:00Z",

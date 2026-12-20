@@ -10,7 +10,7 @@ EVENT = {
     "severity": "high",
     "latitudeSum": 40.8518,
     "longitudeSum": 14.2681,
-    "reportCount": 1,
+    "reportIds": ["r0"],
     "countedUserIds": ["u1"],
     "firstReportedAt": "2026-12-13T10:00:00Z",
     "lastReportedAt": "2026-12-13T10:00:00Z",
@@ -23,9 +23,9 @@ EVENT = {
 def test_event_starts_pending_and_confirms_at_threshold():
     assert CONFIRMATION_THRESHOLD == 3
     assert Event.model_validate(EVENT).status == "pending"
-    two = Event.model_validate({**EVENT, "reportCount": 5, "countedUserIds": ["u1", "u2"], "latitudeSum": 5 * 40.8518, "longitudeSum": 5 * 14.2681})
+    two = Event.model_validate({**EVENT, "reportIds": ["r0", "r1", "r2", "r3", "r4"], "countedUserIds": ["u1", "u2"], "latitudeSum": 5 * 40.8518, "longitudeSum": 5 * 14.2681})
     assert two.status == "pending"
-    three = Event.model_validate({**EVENT, "reportCount": 3, "countedUserIds": ["u1", "u2", "u3"], "latitudeSum": 3 * 40.8518, "longitudeSum": 3 * 14.2681})
+    three = Event.model_validate({**EVENT, "reportIds": ["r0", "r1", "r2"], "countedUserIds": ["u1", "u2", "u3"], "latitudeSum": 3 * 40.8518, "longitudeSum": 3 * 14.2681})
     assert three.status == "confirmed"
     # Lo stato viene salvato su Cosmos e uno "status" incoerente letto dal DB non vince
     assert three.model_dump(mode="json")["status"] == "confirmed"
@@ -39,14 +39,14 @@ def test_event_keeps_geojson_order_and_rejects_bad_counters():
     # La posizione salvata è ignorata: si ricalcola dalle somme, in ordine [lon, lat]
     assert event.location.coordinates == (14.2681, 40.8518)
     assert event.model_dump(mode="json")["location"] == {"type": "Point", "coordinates": [14.2681, 40.8518]}
-    two = Event.model_validate({**EVENT, "reportCount": 2, "latitudeSum": 81.0, "longitudeSum": 28.0})
+    two = Event.model_validate({**EVENT, "reportIds": ["r0", "r1"], "latitudeSum": 81.0, "longitudeSum": 28.0})
     assert two.location.coordinates == (14.0, 40.5)
     with pytest.raises(ValidationError):
-        Event.model_validate({**EVENT, "reportCount": 1, "countedUserIds": ["u1", "u2"]})
+        Event.model_validate({**EVENT, "reportIds": ["r0"], "countedUserIds": ["u1", "u2"]})
     with pytest.raises(ValidationError):
-        Event.model_validate({**EVENT, "reportCount": 2, "countedUserIds": ["u1", "u1"]})
+        Event.model_validate({**EVENT, "reportIds": ["r0", "r1"], "countedUserIds": ["u1", "u1"]})
     with pytest.raises(ValidationError):
-        Event.model_validate({**EVENT, "reportCount": 0, "countedUserIds": []})
+        Event.model_validate({**EVENT, "reportIds": [], "countedUserIds": []})
     with pytest.raises(ValidationError):
         Event.model_validate({**EVENT, "lastReportedAt": "2026-12-13T09:00:00Z"})
     with pytest.raises(ValidationError):

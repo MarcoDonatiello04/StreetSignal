@@ -1,7 +1,12 @@
 from fastapi import APIRouter, Header, HTTPException, Query, status
 
 from app.schemas.report import USER_ID_MAX_LENGTH, USER_ID_PATTERN, Report, ReportCreate
-from app.services.event_association_service import submit_report
+from app.services.event_association_service import (
+    ReportNotFoundError,
+    ReportOwnershipError,
+    submit_report,
+    withdraw_report,
+)
 from app.services.reports_service import (
     get_nearby_reports,
     get_report_by_id,
@@ -33,6 +38,35 @@ async def add_report(
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il salvataggio del report su Cosmos DB"
+        )
+
+
+@router.post("/{report_id}/withdraw", response_model=Report)
+async def withdraw(
+    report_id: str,
+    # shortcut: stessa identità provvisoria di POST /reports, non autenticata
+    user_id: str = Header(
+        default="anonymous",
+        alias="X-User-Id",
+        min_length=1,
+        max_length=USER_ID_MAX_LENGTH,
+        pattern=USER_ID_PATTERN,
+    ),
+):
+    """Ritira una propria segnalazione e ricalcola l'Event associato."""
+    try:
+        return await withdraw_report(report_id, user_id)
+    except ReportNotFoundError:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Segnalazione non trovata")
+    except ReportOwnershipError:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo l'autore può ritirare la segnalazione",
+        )
+    except Exception:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Errore durante il ritiro della segnalazione; riprovare per completarlo",
         )
 
 
