@@ -85,49 +85,27 @@ class _FakeContainer:
 
     def query_items(self, **kwargs):
         self.last_query_kwargs.append(kwargs)
-        pk = kwargs.get("partition_key")
         hook = kwargs.get("response_hook")
-        if pk == "sr2yk6":
-            pages = [
-                (
-                    {
-                        "x-ms-request-charge": "2.81",
-                        "x-ms-documentdb-query-metrics": "totalExecutionTimeInMs=0.95;retrievedDocumentCount=2;outputDocumentCount=2",
+        pages = [
+            (
+                {
+                    "x-ms-request-charge": "2.50",
+                    "x-ms-documentdb-query-metrics": "totalExecutionTimeInMs=1.10;retrievedDocumentCount=1;outputDocumentCount=1",
+                    "x-ms-cosmos-index-utilization": {
+                        "UtilizedIndexes": [],
+                        "PotentialIndexes": [{"IndexSpec": "/status/?"}],
                     },
-                    [{"id": "1", "geoCell": "sr2yk6"}, {"id": "2", "geoCell": "sr2yk6"}],
-                )
-            ]
-        elif pk == "sr2yk7":
-            pages = [
-                (
-                    {
-                        "x-ms-request-charge": "2.45",
-                        "x-ms-documentdb-query-metrics": "totalExecutionTimeInMs=0.61;retrievedDocumentCount=0;outputDocumentCount=0",
-                    },
-                    [],
-                )
-            ]
-        else:
-            pages = [
-                (
-                    {
-                        "x-ms-request-charge": "2.50",
-                        "x-ms-documentdb-query-metrics": "totalExecutionTimeInMs=1.10;retrievedDocumentCount=1;outputDocumentCount=1",
-                        "x-ms-cosmos-index-utilization": {
-                            "UtilizedIndexes": [],
-                            "PotentialIndexes": [{"IndexSpec": "/status/?"}],
-                        },
-                    },
-                    [{"id": "1"}],
-                ),
-                (
-                    {
-                        "x-ms-request-charge": "1.75",
-                        "x-ms-documentdb-query-metrics": "totalExecutionTimeInMs=0.80;retrievedDocumentCount=1;outputDocumentCount=1",
-                    },
-                    [{"id": "2"}],
-                ),
-            ]
+                },
+                [{"id": "1"}],
+            ),
+            (
+                {
+                    "x-ms-request-charge": "1.75",
+                    "x-ms-documentdb-query-metrics": "totalExecutionTimeInMs=0.80;retrievedDocumentCount=1;outputDocumentCount=1",
+                },
+                [{"id": "2"}],
+            ),
+        ]
         return _FakeAsyncPaged(pages, hook)
 
 
@@ -147,13 +125,6 @@ def test_crud_and_query_metrics_logging(monkeypatch, caplog):
         )
         assert len(docs) == 2
 
-        geo_docs = await cosmos_operations.get_items_by_geocells(
-            ["sr2yk6", "sr2yk7", "sr2yk6"],
-            populate_query_metrics=True,
-            populate_index_metrics=False,
-        )
-        assert len(geo_docs) == 2
-
     with caplog.at_level(logging.INFO, logger="app.database"):
         asyncio.run(_run())
 
@@ -163,5 +134,34 @@ def test_crud_and_query_metrics_logging(monkeypatch, caplog):
     assert "DELETE | partition_key=sr2yk6 | RU consumate: 6.43" in messages
     assert "QUERY (cross-partition) | RU totali: 4.25 | Richieste HTTP: 2 | Documenti: 2" in messages
     assert "INDEX_WARNING (cross-partition | http_req=1)" in messages
-    assert "GET_ITEMS_BY_GEOCELLS | Query eseguite: 2 | Documenti totali: 2 | RU totali: 5.26" in messages
-    assert "{'sr2yk6': 2.81, 'sr2yk7': 2.45}" in messages
+
+
+def test_get_items_by_geocells_runs_one_query_for_all_cells(monkeypatch):
+    fake_container = _FakeContainer()
+    monkeypatch.setattr(cosmos_operations, "get_container", lambda name="reports": fake_container)
+
+    async def _run():
+        assert await cosmos_operations.get_items_by_geocells([]) == []
+        await cosmos_operations.get_items_by_geocells(["sr2yk6", "sr2yk7", "sr2yk6"])
+        await cosmos_operations.get_items_by_geocells(
+            ["sr2yk6"],
+            query="SELECT * FROM c WHERE c.eventType = @eventType",
+            parameters=[{"name": "@eventType", "value": "accident"}],
+        )
+
+    asyncio.run(_run())
+
+    plain, filtered = fake_container.last_query_kwargs
+    assert plain["query"] == "SELECT * FROM c WHERE c.geoCell IN (@geoCell0, @geoCell1)"
+    assert plain["parameters"] == [
+        {"name": "@geoCell0", "value": "sr2yk6"},
+        {"name": "@geoCell1", "value": "sr2yk7"},
+    ]
+    assert "partition_key" not in plain
+    assert filtered["query"] == (
+        "SELECT * FROM c WHERE c.eventType = @eventType AND c.geoCell IN (@geoCell0)"
+    )
+    assert filtered["parameters"] == [
+        {"name": "@eventType", "value": "accident"},
+        {"name": "@geoCell0", "value": "sr2yk6"},
+    ]

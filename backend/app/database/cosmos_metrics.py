@@ -199,17 +199,12 @@ def log_query_metrics(
     *,
     documents_count: int,
     partition_key: str | None = None,
-    geo_cell: str | None = None,
 ) -> None:
     """
     Registra il consumo RU totale della query e, per ogni singola risposta HTTP,
     le Query Metrics e le eventuali Index Metrics senza aggregazioni improprie.
     """
-    scope = (
-        f"geoCell={geo_cell}"
-        if geo_cell is not None
-        else (f"partition_key={partition_key}" if partition_key is not None else "cross-partition")
-    )
+    scope = f"partition_key={partition_key}" if partition_key is not None else "cross-partition"
 
     logger.info(
         "[Cosmos DB] QUERY (%s) | RU totali: %.2f | Richieste HTTP: %d | Documenti: %d",

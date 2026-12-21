@@ -87,8 +87,8 @@ async def find_candidate_events(
 ) -> list[tuple[Event, float]]:
     """Trova tutti gli Event dello stesso tipo entro max_distance_m da una nuova segnalazione.
 
-    Interroga la cella della segnalazione e quelle adiacenti (una query single-partition
-    per cella, filtrata per eventType lato Cosmos) e decide con la distanza Haversine.
+    Interroga con una sola query la cella della segnalazione e quelle adiacenti (filtrata
+    per eventType lato Cosmos) e decide con la distanza Haversine.
     """
     geocells = get_search_geohashes(latitude, longitude, max_distance_m, GEOCELL_PRECISION)
     items = await get_items_by_geocells(
