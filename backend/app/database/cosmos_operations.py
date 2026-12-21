@@ -73,8 +73,6 @@ async def query_items(
     *,
     populate_query_metrics: bool | None = None,
     populate_index_metrics: bool | None = None,
-    _metrics_collector: list[CosmosMetricsHook] | None = None,
-    _geo_cell: str | None = None,
     container_name: str = "reports",
 ):
     """
@@ -114,11 +112,7 @@ async def query_items(
             hook,
             documents_count=len(items),
             partition_key=partition_key,
-            geo_cell=_geo_cell,
         )
-        if _metrics_collector is not None:
-            _metrics_collector.append(hook)
-
         return items
     except Exception:
         logger.exception("Errore durante l'esecuzione della query su Cosmos DB")
@@ -181,48 +175,27 @@ async def get_items_by_geocells(
     populate_index_metrics: bool | None = None,
 ):
     """
-    Recupera i documenti interrogando separatamente ogni geoCell (single-partition)
-    e registra le RU per singola geoCell, il numero di query e il totale complessivo.
+    Recupera i documenti di tutte le geoCell indicate con una sola query
+    `c.geoCell IN (...)`: Cosmos la invia solo alle partizioni fisiche che le contengono.
+
+    `query` può già contenere un WHERE, purché unisca le condizioni solo con AND.
     """
     if not geocells:
         return []
 
-    unique_geocells = list(dict.fromkeys(geocells))
-    items = []
-    per_geocell_hooks: list[tuple[str, CosmosMetricsHook]] = []
-
-    for geo_cell in unique_geocells:
-        collector: list[CosmosMetricsHook] = []
-        results = await query_items(
-            query=query,
-            parameters=parameters,
-            partition_key=geo_cell,
-            populate_query_metrics=populate_query_metrics,
-            populate_index_metrics=populate_index_metrics,
-            _metrics_collector=collector,
-            _geo_cell=geo_cell,
-            container_name=container_name,
-        )
-        items.extend(results)
-        if collector:
-            per_geocell_hooks.append((geo_cell, collector[0]))
-
-    # Somma le RU già raccolte per singola geoCell senza effettuare un secondo conteggio
-    total_ru = sum(hook.total_ru for _, hook in per_geocell_hooks)
-    ru_by_geocell = {
-        geo_cell: round(hook.total_ru, 4) for geo_cell, hook in per_geocell_hooks
-    }
-
-    logger.info(
-        "[Cosmos DB] GET_ITEMS_BY_GEOCELLS | Query eseguite: %d | Documenti totali: %d "
-        "| RU totali: %.2f | RU per geoCell: %s",
-        len(unique_geocells),
-        len(items),
-        total_ru,
-        ru_by_geocell,
+    cells = [
+        {"name": f"@geoCell{i}", "value": cell}
+        for i, cell in enumerate(dict.fromkeys(geocells))
+    ]
+    names = ", ".join(cell["name"] for cell in cells)
+    joiner = "AND" if " WHERE " in query else "WHERE"
+    return await query_items(
+        query=f"{query} {joiner} c.geoCell IN ({names})",
+        parameters=[*(parameters or []), *cells],
+        populate_query_metrics=populate_query_metrics,
+        populate_index_metrics=populate_index_metrics,
+        container_name=container_name,
     )
-
-    return items
 
 
 async def replace_item(
