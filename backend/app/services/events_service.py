@@ -1,4 +1,3 @@
-import asyncio
 import logging
 import math
 from datetime import datetime, timedelta, timezone
@@ -242,6 +241,16 @@ async def recalculate_event(event_id: str, geo_cell: str) -> Event | None:
     return result
 
 
+def _status_in_query(status: EventStatus | None) -> bool:
+    """Solo "confirmed" si può filtrare nella query, sullo stato salvato.
+
+    Con le scadenze un Event può solo perdere conferme: chi è salvato "pending" lo è ancora,
+    chi è salvato "confirmed" può essere tornato "pending". Cercando i "pending" nella query
+    questi ultimi mancherebbero, quindi li seleziona refresh_expired dopo il ricalcolo.
+    """
+    return status == "confirmed"
+
+
 def _event_filters(
     event_type: EventType | None, status: EventStatus | None
 ) -> tuple[str, list[dict]]:
@@ -250,7 +259,7 @@ def _event_filters(
     if event_type is not None:
         conditions.append("c.eventType = @eventType")
         parameters.append({"name": "@eventType", "value": event_type})
-    if status is not None:
+    if _status_in_query(status):
         conditions.append("c.status = @status")
         parameters.append({"name": "@status", "value": status})
     where = f" WHERE {' AND '.join(conditions)}" if conditions else ""
@@ -258,31 +267,35 @@ def _event_filters(
 
 
 async def refresh_expired(events: list[Event], status: EventStatus | None = None) -> list[Event]:
-    """Ricalcola gli Event che contano Report ormai scaduti; scarta quelli senza Report validi.
+    """Ricalcola in memoria gli Event che contano Report scaduti; scarta quelli senza Report validi.
 
-    Avviene alla lettura, in modo sincrono, senza job o servizi in background.
-    shortcut: ogni lettura può scrivere qualche Event; se diventano tanti per richiesta,
-    spostare il ricalcolo in un job periodico.
+    Non salva nulla: una lettura non deve consumare RU di scrittura. Il documento si riallinea
+    alla prossima segnalazione o al prossimo ritiro, oppure sparisce con il suo TTL.
+    Il filtro per stato si applica qui perché lo stato salvato può essere vecchio.
     """
     now = datetime.now(timezone.utc)
-    stale = [e for e in events if has_expired_reports(e, now)]
-    if not stale:
-        return events
-    rebuilt = await asyncio.gather(
-        *(recalculate_event(e.id, e.geoCell) for e in stale), return_exceptions=True
-    )
-    fresh = {}
-    for event, outcome in zip(stale, rebuilt):
-        if isinstance(outcome, Exception):
+    stale = {e.id for e in events if has_expired_reports(e, now)}
+    if stale:
+        try:
+            # Una sola query per tutti gli Event da ricalcolare
+            items = await query_items(
+                "SELECT * FROM c WHERE ARRAY_CONTAINS(@eventIds, c.eventId)",
+                parameters=[{"name": "@eventIds", "value": sorted(stale)}],
+                container_name="reports",
+            )
+        except Exception as error:
             # La lettura non deve fallire per un ricalcolo non riuscito: si riproverà alla prossima
-            logger.warning("Ricalcolo dell'Event scaduto %s non riuscito: %s", event.id, type(outcome).__name__)
-            continue
-        fresh[event.id] = outcome
-    result = [fresh.get(e.id, e) for e in events]
-    # Lo stato salvato poteva essere vecchio: il filtro va riapplicato dopo il ricalcolo
-    return [e for e in result if e is not None and (status is None or e.status == status)]
-
-
+            logger.warning("Ricalcolo di %d Event scaduti non riuscito: %s", len(stale), type(error).__name__)
+        else:
+            reports_by_event: dict[str, list[Report]] = {}
+            for report in parse_active_reports(items):
+                reports_by_event.setdefault(report.eventId, []).append(report)
+            events = [
+                rebuild_event_from_reports(e, reports_by_event.get(e.id, []), e.updatedAt)
+                if e.id in stale else e
+                for e in events
+            ]
+    return [e for e in events if e is not None and (status is None or e.status == status)]
 
 
 def build_events_page_query(
@@ -295,7 +308,8 @@ def build_events_page_query(
     l'indice composito (filtro..., lastReportedAt) invece di ordinare i documenti dopo averli letti.
     """
     where, parameters = _event_filters(event_type, status)
-    columns = [c for c, value in (("c.eventType", event_type), ("c.status", status)) if value is not None]
+    filters = (("c.eventType", event_type is not None), ("c.status", _status_in_query(status)))
+    columns = [column for column, used in filters if used]
     order_by = ", ".join(f"{column} DESC" for column in [*columns, "c.lastReportedAt"])
     return f"SELECT * FROM c{where} ORDER BY {order_by}", parameters
 
@@ -309,8 +323,9 @@ async def get_events_page(
 ) -> tuple[list[Event], str | None]:
     """Una pagina di Event, dal più recente.
 
-    Una pagina può contenere meno di `limit` Event: quelli con Report scaduti vengono
-    ricalcolati e, se non hanno più Report validi, scartati dopo la lettura.
+    Una pagina può contenere meno di `limit` Event, anche nessuno, pur avendo una pagina
+    successiva: dopo la lettura vengono scartati quelli senza più Report validi e quelli
+    che, a ricalcolo fatto, non hanno lo stato richiesto.
     """
     query, parameters = build_events_page_query(event_type, status)
     items, next_token = await query_page(
@@ -344,8 +359,8 @@ async def get_nearby_events(
     return [event for event, _ in filter_events_by_distance(events, latitude, longitude, radius)]
 
 
-async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event | None:
-    """Dettaglio di un Event: lettura puntuale se si conosce la geoCell, altrimenti query per id."""
+async def get_stored_event(event_id: str, geo_cell: str | None = None) -> Event | None:
+    """Event come salvato: lettura puntuale se si conosce la geoCell, altrimenti query per id."""
     if geo_cell is not None:
         try:
             items = [await get_item(event_id, geo_cell, container_name="events")]
@@ -357,7 +372,14 @@ async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event |
             parameters=[{"name": "@id", "value": event_id}],
             container_name="events",
         )
-    refreshed = await refresh_expired(parse_event_items(items))
+    events = parse_event_items(items)
+    return events[0] if events else None
+
+
+async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event | None:
+    """Dettaglio di un Event, ricalcolato se conta Report scaduti."""
+    event = await get_stored_event(event_id, geo_cell)
+    refreshed = await refresh_expired([event]) if event is not None else []
     return refreshed[0] if refreshed else None
 
 

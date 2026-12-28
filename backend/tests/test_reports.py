@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
@@ -365,6 +366,54 @@ def test_post_report_passes_user_header_to_association_service(monkeypatch):
     assert client.post("/reports", json=body, headers={"X-User-Id": "a/b"}).status_code == 422
     # eventId è assegnato dal server
     assert client.post("/reports", json={**body, "eventId": "x"}).status_code == 422
+
+
+def test_post_report_limit_returns_429_without_saving(monkeypatch):
+    saved = []
+    clock = [1000.0]
+
+    async def fake_submit_report(data, user_id):
+        saved.append(user_id)
+        return create_report(data, user_id=user_id, event_id="e1")
+
+    monkeypatch.setattr(reports_router, "submit_report", fake_submit_report)
+    monkeypatch.setattr(reports_router, "REPORTS_PER_MINUTE", 2)
+    monkeypatch.setattr(reports_router, "_admitted_reports", deque())
+    monkeypatch.setattr(reports_router.time, "monotonic", lambda: clock[0])
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+    body = {
+        "eventType": "accident",
+        "severity": "high",
+        "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+    }
+
+    def post(user, **extra):
+        return client.post("/reports", json={**body, **extra}, headers={"X-User-Id": user})
+
+    # Una richiesta non valida non consuma posti
+    assert post("a", severity="x").status_code == 422
+    assert [post(u).status_code for u in "abc"] == [201, 201, 429]
+    blocked = post("d")
+    assert blocked.headers["Retry-After"] == "60" and "riprova" in blocked.json()["detail"]
+    assert saved == ["a", "b"]
+    clock[0] += 60
+    assert post("c").status_code == 201
+
+
+def test_road_name_limit_applies_only_to_new_reports():
+    def new(name):
+        return ReportCreate.model_validate({
+            "eventType": "accident", "severity": "high", "road": {"name": name},
+            "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
+        })
+
+    report = create_report(new("x" * 120), user_id="u1", event_id="e1")
+    with pytest.raises(ValidationError):
+        new("x" * 121)
+    old = {**report.model_dump(mode="json"), "road": {"name": "x" * 300}}
+    assert reports_service.parse_report_item(old).road.name == "x" * 300
 
 
 def test_withdraw_route_maps_errors(monkeypatch):

@@ -97,9 +97,11 @@ def test_list_events_pagination_validation(client, monkeypatch):
         (None, None, "SELECT * FROM c ORDER BY c.lastReportedAt DESC"),
         ("accident", None,
          "SELECT * FROM c WHERE c.eventType = @eventType ORDER BY c.eventType DESC, c.lastReportedAt DESC"),
+        # "pending" non si filtra nella query: lo stato salvato può essere un "confirmed" vecchio
+        (None, "pending", "SELECT * FROM c ORDER BY c.lastReportedAt DESC"),
         (None, "confirmed",
          "SELECT * FROM c WHERE c.status = @status ORDER BY c.status DESC, c.lastReportedAt DESC"),
-        ("accident", "pending",
+        ("accident", "confirmed",
          "SELECT * FROM c WHERE c.eventType = @eventType AND c.status = @status "
          "ORDER BY c.eventType DESC, c.status DESC, c.lastReportedAt DESC"),
     ],
@@ -173,9 +175,10 @@ def test_backend_error_returns_500(client, monkeypatch):
 
 
 def test_get_nearby_events_one_per_event_filtered_and_sorted(monkeypatch):
-    near = make_event("near", *offset(north_m=100))
-    nearer = make_event("nearer", *offset(east_m=-20))
-    far = make_event("far", *offset(north_m=1500))
+    users = ("a", "b", "c")
+    near = make_event("near", *offset(north_m=100), users)
+    nearer = make_event("nearer", *offset(east_m=-20), users)
+    far = make_event("far", *offset(north_m=1500), users)
     captured = {}
 
     async def fake_get_items_by_geocells(geocells, *, query, parameters, container_name):
@@ -183,13 +186,13 @@ def test_get_nearby_events_one_per_event_filtered_and_sorted(monkeypatch):
         return [e.model_dump(mode="json") for e in (near, far, nearer)]
 
     monkeypatch.setattr(events_service, "get_items_by_geocells", fake_get_items_by_geocells)
-    events = asyncio.run(events_service.get_nearby_events(LAT, LON, 1000, "accident", "pending"))
+    events = asyncio.run(events_service.get_nearby_events(LAT, LON, 1000, "accident", "confirmed"))
     assert [e.id for e in events] == ["nearer", "near"]
     assert captured["container"] == "events"
     assert captured["query"] == "SELECT * FROM c WHERE c.eventType = @eventType AND c.status = @status"
     assert captured["parameters"] == [
         {"name": "@eventType", "value": "accident"},
-        {"name": "@status", "value": "pending"},
+        {"name": "@status", "value": "confirmed"},
     ]
 
 
