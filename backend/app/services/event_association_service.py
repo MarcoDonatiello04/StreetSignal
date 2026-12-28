@@ -21,8 +21,8 @@ from app.schemas.event import Event, EventParticipant
 from app.schemas.report import Report, ReportCreate
 from app.services.events_service import (
     find_candidate_events,
-    get_event_by_id,
     get_reports_by_event,
+    get_stored_event,
     has_expired_reports,
     recalculate_event,
     update_event_with_report,
@@ -231,7 +231,8 @@ async def withdraw_report(report_id: str, user_id: str) -> Report:
     else:
         raise ReportNotFoundError(report_id)
 
-    event = await get_event_by_id(report.eventId)
+    # Event come salvato: se non ha più Report validi va comunque trovato, per eliminarlo
+    event = await get_stored_event(report.eventId)
     rebuilt = await recalculate_event(event.id, event.geoCell) if event is not None else None
     # Metrica dell'esito, senza userId: quante segnalazioni restano e se l'Event è sopravvissuto
     logger.info(

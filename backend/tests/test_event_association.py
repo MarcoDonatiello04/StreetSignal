@@ -87,6 +87,10 @@ class FakeCosmos:
         docs = list(self.data[container_name].values())
         if "@eventId" in params:
             docs = [d for d in docs if d.get("eventId") == params["@eventId"]]
+        if "@eventIds" in params:
+            docs = [d for d in docs if d.get("eventId") in params["@eventIds"]]
+        if "@status" in params:
+            docs = [d for d in docs if d.get("status") == params["@status"]]
         if "@id" in params:
             docs = [d for d in docs if d.get("id") == params["@id"]]
         return [dict(d) for d in docs]
@@ -109,6 +113,8 @@ class FakeCosmos:
         items = [d for (pk, _), d in self.data[container_name].items() if pk in set(geocells)]
         if "@eventType" in params:
             items = [d for d in items if d.get("eventType") == params["@eventType"]]
+        if "@status" in params:
+            items = [d for d in items if d.get("status") == params["@status"]]
         if "@eventIds" in params:
             items = [d for d in items if d.get("eventId") in params["@eventIds"]]
         return [dict(d) for d in items]
@@ -664,30 +670,67 @@ def test_new_report_on_event_with_expired_reports_does_not_count_them(db):
     assert datetime.fromisoformat(event["expiresAt"]) == newest.createdAt + ACCIDENT_TTL
 
 
-def test_reading_events_recalculates_those_with_expired_reports(db):
+def read_everywhere(event_id, geo_cell, status=None):
+    """Lo stesso Event visto da lista, ricerca nelle vicinanze e dettaglio."""
+    page, _ = asyncio.run(events_service.get_events_page(status=status))
+    nearby = asyncio.run(events_service.get_nearby_events(LAT, LON, 1000, status=status))
+    detail = asyncio.run(events_service.get_event_by_id(event_id, geo_cell))
+    return page, nearby, detail
+
+
+def test_reading_events_recalculates_expired_reports_without_writing(db):
     [recent], created = event_with_one_expired_report(db)
-    [event] = asyncio.run(events_service.get_events_page())[0]
-    assert event.reportIds == [recent.id] and event.uniqueReporterCount == 1
-    assert event.firstReportedAt == created
-    # Il TTL del documento è il tempo rimasto fino alla scadenza (circa 1 ora), non 2 ore da adesso
-    [saved] = db.events()
-    assert 3590 <= saved["ttl"] <= 3600
+    [before] = [dict(e) for e in db.events()]
+    page, nearby, detail = read_everywhere(before["id"], before["geoCell"])
+    assert page == nearby == [detail]
+    assert detail.reportIds == [recent.id] and detail.uniqueReporterCount == 1
+    assert detail.firstReportedAt == created
+    assert db.events() == [before]  # stesso contenuto e stesso _etag: nessuna scrittura
 
 
-def test_reading_drops_events_without_valid_reports(db):
+def test_reading_hides_events_without_valid_reports_without_deleting_them(db):
     only = submit(LAT, LON)
     backdate(db, only.id, hours=3)
     expire(db, only.id)
-    assert asyncio.run(events_service.get_events_page())[0] == []
-    assert db.events() == []
+    [before] = [dict(e) for e in db.events()]
+    assert read_everywhere(before["id"], before["geoCell"]) == ([], [], None)
+    assert db.events() == [before]
 
 
-def test_status_filter_is_applied_after_recalculation(db):
+def test_status_filter_uses_the_recalculated_status(db):
     event_with_one_expired_report(db, recent_users=("u2", "u3"))
     [stored] = db.events()
     assert stored["status"] == "confirmed"  # salvato contando anche u1, ormai scaduto
-    # Cosmos filtra sullo stato salvato; dopo il ricalcolo l'Event è pending e va escluso
-    assert asyncio.run(events_service.get_events_page(status="confirmed"))[0] == []
+    page, nearby, detail = read_everywhere(stored["id"], stored["geoCell"], "confirmed")
+    assert page == nearby == [] and detail.status == "pending"
+    page, nearby, _ = read_everywhere(stored["id"], stored["geoCell"], "pending")
+    assert [e.id for e in page] == [e.id for e in nearby] == [stored["id"]]
+
+
+def test_reading_survives_a_failed_recalculation(db, monkeypatch):
+    event_with_one_expired_report(db)
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("429 da Cosmos")
+
+    monkeypatch.setattr(events_service, "query_items", broken)
+    [event] = asyncio.run(events_service.get_events_page())[0]
+    assert event.reportCount == 2  # valori salvati, in attesa della prossima lettura
+
+
+def test_withdrawing_realigns_the_saved_event(db):
+    recent, created = event_with_one_expired_report(db, recent_users=("u2", "u3"))
+    withdraw(recent[0].id, "u2")
+    [saved] = db.events()
+    assert saved["reportIds"] == [recent[1].id]
+    # Il TTL del documento è il tempo rimasto fino alla scadenza (circa 1 ora), non 2 ore da adesso
+    assert 3590 <= saved["ttl"] <= 3600
+
+
+def test_withdrawing_the_last_valid_report_deletes_an_event_with_expired_ones(db):
+    [recent], _ = event_with_one_expired_report(db)
+    withdraw(recent.id, "u2")
+    assert db.events() == []
 
 
 def test_withdraw_logs_outcome_metric_without_user(db, caplog):

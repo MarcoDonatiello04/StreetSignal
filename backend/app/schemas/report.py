@@ -16,6 +16,13 @@ class Road(BaseModel):
     name: str | None = None
 
 
+class NewRoad(Road):
+    """Strada di una nuova segnalazione. Il limite non vale per Road: i Report già salvati
+    con un nome più lungo devono restare leggibili."""
+
+    name: str | None = Field(default=None, max_length=120)
+
+
 class GeoJSONPoint(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -81,7 +88,7 @@ class ReportCreate(BaseModel):
         max_length=500
     )
 
-    road: Road | None = None
+    road: NewRoad | None = None
 
     location: GeoJSONPoint
 
@@ -92,6 +99,7 @@ class Report(ReportCreate):
     id: str
     userId: str = Field(min_length=1)
     eventId: str = Field(min_length=1)
+    road: Road | None = None
     geoCell: str
     createdAt: datetime
     # Valorizzato quando l'autore ritira la segnalazione: da quel momento non conta più

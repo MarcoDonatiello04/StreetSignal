@@ -801,7 +801,8 @@ form.addEventListener("submit", async (event) => {
   const latitude = Number.parseFloat(latitudeInput.value);
   const longitude = Number.parseFloat(longitudeInput.value);
   const description = descriptionInput.value.trim();
-  const roadName = roadNameInput.value.trim();
+  // maxlength non vale per i nomi inseriti dal completamento, quindi si taglia anche qui
+  const roadName = roadNameInput.value.trim().slice(0, roadNameInput.maxLength);
 
   const payload = {
     eventType: form.elements.eventType.value,

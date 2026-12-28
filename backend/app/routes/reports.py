@@ -1,5 +1,9 @@
+import time
+from collections import deque
+
 from fastapi import APIRouter, Header, HTTPException, Query, status
 
+from app.core.config import REPORTS_PER_MINUTE
 from app.database.cosmos_operations import InvalidContinuationTokenError
 from app.schemas.pagination import (
     DEFAULT_PAGE_SIZE,
@@ -25,6 +29,28 @@ router = APIRouter(
     tags=["Reports"]
 )
 
+# Istanti delle segnalazioni ammesse nell'ultimo minuto da questa replica, comprese quelle
+# poi fallite su Cosmos: anche un tentativo non riuscito consuma RU
+_admitted_reports: deque[float] = deque()
+
+
+def _check_report_limit() -> None:
+    """Protegge le RU di Cosmos: oltre REPORTS_PER_MINUTE risponde 429 senza toccare il database.
+
+    shortcut: contatore per replica e comune a tutti gli utenti, quindi uno script può
+    esaurirlo; per un limite per utente serve prima l'autenticazione.
+    """
+    now = time.monotonic()
+    while _admitted_reports and now - _admitted_reports[0] >= 60:
+        _admitted_reports.popleft()
+    if len(_admitted_reports) >= REPORTS_PER_MINUTE:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Stanno arrivando troppe segnalazioni, riprova tra un minuto.",
+            headers={"Retry-After": "60"},
+        )
+    _admitted_reports.append(now)
+
 
 @router.post("", response_model=Report, status_code=status.HTTP_201_CREATED)
 async def add_report(
@@ -39,6 +65,7 @@ async def add_report(
     ),
 ):
     """Crea una nuova segnalazione, la associa a un Event e la salva su Cosmos DB."""
+    _check_report_limit()
     try:
         return await submit_report(data, user_id)
     except Exception:

@@ -16,6 +16,13 @@ if EVENT_AGGREGATION_DISTANCE_M <= 0:
 # Tentativi di aggiornamento di un Event in caso di conflitto ETag (412) prima di arrendersi.
 EVENT_UPDATE_MAX_ATTEMPTS = 5
 
+# Nuove segnalazioni accettate al minuto da ogni replica, da tutti gli utenti insieme.
+# Il totale massimo è questo valore per il numero massimo di repliche.
+REPORTS_PER_MINUTE = int(os.getenv("REPORTS_PER_MINUTE", "20"))
+
+if REPORTS_PER_MINUTE <= 0:
+    raise ValueError("REPORTS_PER_MINUTE deve essere maggiore di zero")
+
 # Validità (secondi) di una segnalazione per tipo: TTL Cosmos del Report.
 # Un Event resta valido fino a lastReportedAt + la durata del suo tipo.
 TTL_BY_EVENT = {
