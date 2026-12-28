@@ -86,11 +86,8 @@ class ReportCreate(BaseModel):
     location: GeoJSONPoint
 
 
-class Report(ReportCreate):
-    """Segnalazione individuale: `location` conserva le coordinate originali dell'utente."""
-
+class _SavedReport(ReportCreate):
     id: str
-    userId: str = Field(min_length=1)
     eventId: str = Field(min_length=1)
     road: Road | None = None
     geoCell: str
@@ -100,3 +97,19 @@ class Report(ReportCreate):
     withdrawnAt: datetime | None = None
 
     ttl: int = Field(gt=0)
+
+
+class Report(_SavedReport):
+    """Segnalazione individuale: `location` conserva le coordinate originali dell'utente."""
+
+    userId: str = Field(min_length=1)
+
+
+class ReportResponse(_SavedReport):
+    """Report restituito dalle API: al posto di userId dice solo se è di chi lo richiede."""
+
+    mine: bool
+
+    @classmethod
+    def from_report(cls, report: Report, user_id: str | None) -> "ReportResponse":
+        return cls(**report.model_dump(exclude={"userId"}), mine=report.userId == user_id)

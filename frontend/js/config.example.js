@@ -8,4 +8,5 @@
  */
 
 // Necessario in locale se il backend FastAPI gira su una porta separata (es. uvicorn su :8000):
-// window.API_BASE_URL = "http://localhost:8000";
+// stesso nome host della pagina, altrimenti il browser non invia il cookie dell'identità.
+// window.API_BASE_URL = `http://${location.hostname}:8000`;

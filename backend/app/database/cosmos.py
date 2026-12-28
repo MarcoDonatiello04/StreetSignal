@@ -1,12 +1,9 @@
 import logging
 import os
-from pathlib import Path
 
 from azure.cosmos.aio import CosmosClient
-from dotenv import load_dotenv
 
-load_dotenv()
-load_dotenv(Path(__file__).resolve().parents[3] / ".env")
+import app.core.config  # noqa: F401  carica il file .env
 
 logger = logging.getLogger(__name__)
 

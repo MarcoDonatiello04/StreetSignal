@@ -1,5 +1,11 @@
 """Parametri applicativi centralizzati, sovrascrivibili tramite variabili d'ambiente."""
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 # Precisione Geohash delle partition key /geoCell (Reports ed Events).
 # A 6 caratteri una cella misura circa 1,2 km x 0,6 km all'equatore (~0,9 x 0,6 km a Napoli):
@@ -30,6 +36,16 @@ REPORTS_PER_MINUTE = int(os.getenv("REPORTS_PER_MINUTE", "20"))
 
 if REPORTS_PER_MINUTE <= 0:
     raise ValueError("REPORTS_PER_MINUTE deve essere maggiore di zero")
+
+# Chiave che firma l'identità anonima nel cookie: la stessa per tutte le repliche. Cambiarla
+# azzera le identità di tutti i browser. Senza chiave il backend non parte.
+USER_ID_SECRET = os.getenv("USER_ID_SECRET", "")
+
+if len(USER_ID_SECRET) < 32:
+    raise ValueError("USER_ID_SECRET mancante o troppo corta: servono almeno 32 caratteri casuali")
+
+# Cookie solo su HTTPS. "false" solo per lo sviluppo locale in http.
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true").strip().lower() != "false"
 
 # Validità (secondi) di una segnalazione per tipo: TTL Cosmos del Report.
 # Un Event resta valido fino a lastReportedAt + la durata del suo tipo.

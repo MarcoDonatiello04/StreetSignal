@@ -1,9 +1,10 @@
 import time
 from collections import deque
 
-from fastapi import APIRouter, Header, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.config import REPORTS_PER_MINUTE
+from app.core.security import CurrentUserId, NewOrCurrentUserId
 from app.database.cosmos_operations import InvalidContinuationTokenError
 from app.schemas.pagination import (
     DEFAULT_PAGE_SIZE,
@@ -11,7 +12,7 @@ from app.schemas.pagination import (
     MAX_PAGE_SIZE,
     Page,
 )
-from app.schemas.report import USER_ID_MAX_LENGTH, USER_ID_PATTERN, Report, ReportCreate
+from app.schemas.report import ReportCreate, ReportResponse
 from app.services.event_association_service import (
     ReportNotFoundError,
     ReportOwnershipError,
@@ -38,7 +39,7 @@ def _check_report_limit() -> None:
     """Protegge le RU di Cosmos: oltre REPORTS_PER_MINUTE risponde 429 senza toccare il database.
 
     shortcut: contatore per replica e comune a tutti gli utenti, quindi uno script può
-    esaurirlo; per un limite per utente serve prima l'autenticazione.
+    esaurirlo; un limite per utente non basta, perché senza login ottenere un nuovo id è gratis.
     """
     now = time.monotonic()
     while _admitted_reports and now - _admitted_reports[0] >= 60:
@@ -52,44 +53,31 @@ def _check_report_limit() -> None:
     _admitted_reports.append(now)
 
 
-@router.post("", response_model=Report, status_code=status.HTTP_201_CREATED)
+@router.post("", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
 async def add_report(
     data: ReportCreate,
-    # shortcut: identificativo dichiarato dal client, non autenticato; sostituire con l'utente del token
-    user_id: str = Header(
-        default="anonymous",
-        alias="X-User-Id",
-        min_length=1,
-        max_length=USER_ID_MAX_LENGTH,
-        pattern=USER_ID_PATTERN,
-    ),
+    user_id: NewOrCurrentUserId,
 ):
     """Crea una nuova segnalazione, la associa a un Event e la salva su Cosmos DB."""
     _check_report_limit()
     try:
-        return await submit_report(data, user_id)
+        report = await submit_report(data, user_id)
     except Exception:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il salvataggio del report su Cosmos DB"
         )
+    return ReportResponse.from_report(report, user_id)
 
 
-@router.post("/{report_id}/withdraw", response_model=Report)
+@router.post("/{report_id}/withdraw", response_model=ReportResponse)
 async def withdraw(
     report_id: str,
-    # shortcut: stessa identità provvisoria di POST /reports, non autenticata
-    user_id: str = Header(
-        default="anonymous",
-        alias="X-User-Id",
-        min_length=1,
-        max_length=USER_ID_MAX_LENGTH,
-        pattern=USER_ID_PATTERN,
-    ),
+    user_id: CurrentUserId,
 ):
     """Ritira una propria segnalazione e ricalcola l'Event associato."""
     try:
-        return await withdraw_report(report_id, user_id)
+        report = await withdraw_report(report_id, user_id)
     except ReportNotFoundError:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Segnalazione non trovata")
     except ReportOwnershipError:
@@ -102,10 +90,12 @@ async def withdraw(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il ritiro della segnalazione; riprovare per completarlo",
         )
+    return ReportResponse.from_report(report, user_id)
 
 
-@router.get("", response_model=Page[Report])
+@router.get("", response_model=Page[ReportResponse])
 async def list_reports(
+    user_id: CurrentUserId,
     limit: int = Query(default=DEFAULT_PAGE_SIZE, ge=1, le=MAX_PAGE_SIZE),
     continuationToken: str | None = Query(default=None, max_length=MAX_CONTINUATION_TOKEN_LENGTH),
 ):
@@ -121,18 +111,21 @@ async def list_reports(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il recupero dei report da Cosmos DB"
         )
-    return Page[Report](items=reports, continuationToken=next_token)
+    return Page[ReportResponse](
+        items=[ReportResponse.from_report(r, user_id) for r in reports], continuationToken=next_token
+    )
 
 
-@router.get("/nearby", response_model=list[Report])
+@router.get("/nearby", response_model=list[ReportResponse])
 async def list_nearby_reports(
+    user_id: CurrentUserId,
     latitude: float = Query(..., ge=-90, le=90),
     longitude: float = Query(..., ge=-180, le=180),
     radius: float = Query(default=1000, gt=0, le=5000),
 ):
     """Restituisce le segnalazioni entro il raggio specificato dalle coordinate utente."""
     try:
-        return await get_nearby_reports(
+        reports = await get_nearby_reports(
             latitude=latitude,
             longitude=longitude,
             radius=radius,
@@ -142,10 +135,11 @@ async def list_nearby_reports(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Errore durante il recupero dei report nelle vicinanze da Cosmos DB"
         )
+    return [ReportResponse.from_report(r, user_id) for r in reports]
 
 
-@router.get("/{report_id}", response_model=Report)
-async def get_report(report_id: str):
+@router.get("/{report_id}", response_model=ReportResponse)
+async def get_report(report_id: str, user_id: CurrentUserId):
     """Recupera una singola segnalazione tramite ID, restituendo 404 se assente."""
     try:
         report = await get_report_by_id(report_id)
@@ -161,4 +155,4 @@ async def get_report(report_id: str):
             detail="Segnalazione non trovata"
         )
 
-    return report
+    return ReportResponse.from_report(report, user_id)

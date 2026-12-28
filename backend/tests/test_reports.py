@@ -1,4 +1,7 @@
 import asyncio
+import os
+import subprocess
+import sys
 from collections import deque
 
 from fastapi import FastAPI, HTTPException
@@ -7,6 +10,7 @@ import geohash2
 import pytest
 from pydantic import ValidationError
 
+from app.core import security
 from app.routes import reports as reports_router
 from app.routes.reports import get_report
 from app.schemas.report import GeoJSONPoint, Report, ReportCreate
@@ -167,7 +171,7 @@ def test_get_report_route_returns_404_when_missing(monkeypatch):
     )
 
     with pytest.raises(HTTPException) as exc_info:
-        asyncio.run(get_report("missing-id"))
+        asyncio.run(get_report("missing-id", None))
 
     assert exc_info.value.status_code == 404
 
@@ -345,7 +349,12 @@ def test_covering_geohashes_handles_antimeridian_and_high_latitude():
 
 
 
-def test_post_report_passes_user_header_to_association_service(monkeypatch):
+def signed(user_id):
+    """Header con il cookie firmato di un utente, come lo emette il server."""
+    return {"Cookie": f"{security.USER_COOKIE}={security._sign(user_id)}"}
+
+
+def test_post_report_assigns_signed_identity_and_rejects_forged_ones(monkeypatch):
     seen = []
 
     async def fake_submit_report(data, user_id):
@@ -355,21 +364,77 @@ def test_post_report_passes_user_header_to_association_service(monkeypatch):
     monkeypatch.setattr(reports_router, "submit_report", fake_submit_report)
     test_app = FastAPI()
     test_app.include_router(reports_router.router)
-    client = TestClient(test_app)
+    # https: il cookie Secure viene rimandato solo così
+    client = TestClient(test_app, base_url="https://testserver")
     body = {
         "eventType": "accident",
         "severity": "high",
         "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
     }
 
-    res = client.post("/reports", json=body, headers={"X-User-Id": "device-1"})
-    assert res.status_code == 201 and res.json()["eventId"] == "e1"
-    assert client.post("/reports", json=body).status_code == 201
-    assert seen == ["device-1", "anonymous"]
-    # Caratteri non ammessi in un id Cosmos DB
-    assert client.post("/reports", json=body, headers={"X-User-Id": "a/b"}).status_code == 422
+    first = client.post("/reports", json=body)
+    assert first.status_code == 201 and first.json()["mine"] is True
+    assert "userId" not in first.json() and seen[0] not in first.text
+    cookie = first.headers["set-cookie"]
+    assert "HttpOnly" in cookie and "SameSite=lax" in cookie and "Path=/" in cookie
+    # Lo stesso browser resta lo stesso utente, senza un nuovo cookie
+    second = client.post("/reports", json=body)
+    assert seen[1] == seen[0] and "set-cookie" not in second.headers
+
+    # Id senza firma, con la firma di un altro, modificato o non ASCII: mai l'identità della vittima
+    victim, signature = security._sign(seen[0]).split(".")
+    client.cookies.clear()
+    forged = [victim, f"{victim}.", f"altro.{signature}", f"{victim}.{signature[:-1]}", f"{victim}.é"]
+    for value in forged:
+        res = client.post(
+            "/reports", json=body,
+            headers={"Cookie": f"{security.USER_COOKIE}={value}".encode(), "X-User-Id": victim},
+        )
+        assert res.status_code == 201 and "set-cookie" in res.headers
+        client.cookies.clear()
+    assert victim not in seen[2:] and len(set(seen)) == 1 + len(forged)
     # eventId è assegnato dal server
     assert client.post("/reports", json={**body, "eventId": "x"}).status_code == 422
+
+
+def test_reports_expose_mine_instead_of_user_id(monkeypatch):
+    report = create_report(
+        ReportCreate(eventType="accident", severity="high",
+                     location=GeoJSONPoint(coordinates=[14.2681, 40.8518])),
+        user_id="owner", event_id="e1",
+    )
+
+    async def fake_get(report_id):
+        return report
+
+    async def fake_nearby(**kwargs):
+        return [report]
+
+    async def fake_page(**kwargs):
+        return [report], None
+
+    monkeypatch.setattr(reports_router, "get_report_by_id", fake_get)
+    monkeypatch.setattr(reports_router, "get_nearby_reports", fake_nearby)
+    monkeypatch.setattr(reports_router, "get_reports_page", fake_page)
+    test_app = FastAPI()
+    test_app.include_router(reports_router.router)
+    client = TestClient(test_app)
+    for headers, mine in ((signed("owner"), True), (signed("other"), False), ({}, False)):
+        one = client.get("/reports/r1", headers=headers).json()
+        nearby = client.get("/reports/nearby?latitude=40.85&longitude=14.26", headers=headers).json()
+        page = client.get("/reports", headers=headers).json()["items"]
+        for item in (one, *nearby, *page):
+            assert item["mine"] is mine and "userId" not in item
+
+
+@pytest.mark.parametrize("secret", ["", "corta"])
+def test_backend_does_not_start_without_a_strong_secret(secret):
+    # Impostata anche se vuota: così il file .env locale non la sostituisce
+    res = subprocess.run(
+        [sys.executable, "-c", "import app.core.config"],
+        env={**os.environ, "USER_ID_SECRET": secret}, capture_output=True, text=True,
+    )
+    assert res.returncode != 0 and "USER_ID_SECRET mancante" in res.stderr
 
 
 def test_post_report_limit_returns_429_without_saving(monkeypatch):
@@ -394,7 +459,7 @@ def test_post_report_limit_returns_429_without_saving(monkeypatch):
     }
 
     def post(user, **extra):
-        return client.post("/reports", json={**body, **extra}, headers={"X-User-Id": user})
+        return client.post("/reports", json={**body, **extra}, headers=signed(user))
 
     # Una richiesta non valida non consuma posti
     assert post("a", severity="x").status_code == 422
@@ -439,9 +504,10 @@ def test_withdraw_route_maps_errors(monkeypatch):
     test_app = FastAPI()
     test_app.include_router(reports_router.router)
     client = TestClient(test_app)
-    assert client.post("/reports/missing/withdraw", headers={"X-User-Id": "owner"}).status_code == 404
-    assert client.post("/reports/r1/withdraw", headers={"X-User-Id": "other"}).status_code == 403
-    res = client.post("/reports/r1/withdraw", headers={"X-User-Id": "owner"})
+    assert client.post("/reports/missing/withdraw", headers=signed("owner")).status_code == 404
+    assert client.post("/reports/r1/withdraw", headers=signed("other")).status_code == 403
+    assert client.post("/reports/r1/withdraw").status_code == 403
+    res = client.post("/reports/r1/withdraw", headers=signed("owner"))
     assert res.status_code == 200 and res.json()["withdrawnAt"]
 
 
