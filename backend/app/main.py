@@ -38,9 +38,11 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    # Origini ammesse separate da virgola (es. l'URL del frontend in produzione); default tutte
-    allow_origins=[o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "*").split(",") if o.strip()],
-    allow_credentials=False,
+    # In produzione il sito chiama /api sul proprio dominio e CORS non serve. In locale sito e
+    # backend stanno su porte diverse; altre origini vanno elencate separate da virgola
+    allow_origins=[o.strip() for o in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if o.strip()],
+    allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
+    allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )

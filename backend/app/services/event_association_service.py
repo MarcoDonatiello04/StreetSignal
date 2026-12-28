@@ -196,7 +196,7 @@ async def submit_report(data: ReportCreate, user_id: str) -> Report:
     return await _attach_to_event(data, user_id, event, now)
 
 
-async def withdraw_report(report_id: str, user_id: str) -> Report:
+async def withdraw_report(report_id: str, user_id: str | None) -> Report:
     """Ritira una segnalazione e riallinea il suo Event.
 
     1. Il Report viene marcato con withdrawnAt (scrittura con ETag): da quel momento è escluso

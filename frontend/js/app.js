@@ -473,7 +473,6 @@ function renderEventSummary(event) {
 
 function renderEventReports(reports) {
   eventSheetReports.innerHTML = "";
-  const me = getClientUserId();
   for (const report of reports) {
     const li = document.createElement("li");
     li.className = `event-report sev-${report.severity}`;
@@ -489,7 +488,7 @@ function renderEventReports(reports) {
     time.title = new Date(report.createdAt).toLocaleString("it-IT");
     time.textContent = formatRelativeTime(report.createdAt);
     head.append(badge, time);
-    if (report.userId === me) head.appendChild(createChip("Tua", "chip-mine"));
+    if (report.mine) head.appendChild(createChip("Tua", "chip-mine"));
     li.appendChild(head);
 
     const text = [report.road?.name, report.description].filter(Boolean).join(" · ");
@@ -499,7 +498,7 @@ function renderEventReports(reports) {
       p.textContent = text;
       li.appendChild(p);
     }
-    if (report.userId === me) li.appendChild(createDeleteButton(report));
+    if (report.mine) li.appendChild(createDeleteButton(report));
     eventSheetReports.appendChild(li);
   }
 }

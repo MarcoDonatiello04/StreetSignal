@@ -162,6 +162,7 @@ def test_event_reports_endpoint(client, monkeypatch):
     res = client.get("/events/e1/reports")
     assert res.status_code == 200
     assert [r["id"] for r in res.json()] == ["r1"]
+    assert res.json()[0]["mine"] is False and "userId" not in res.json()[0]
     assert res.json()[0]["location"]["coordinates"] == [LON, LAT]
     assert client.get("/events/missing/reports").status_code == 404
 

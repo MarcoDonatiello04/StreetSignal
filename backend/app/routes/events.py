@@ -1,5 +1,6 @@
 from fastapi import APIRouter, HTTPException, Query, status
 
+from app.core.security import CurrentUserId
 from app.database.cosmos_operations import InvalidContinuationTokenError
 from app.schemas.event import EventResponse
 from app.schemas.pagination import (
@@ -8,7 +9,7 @@ from app.schemas.pagination import (
     MAX_PAGE_SIZE,
     Page,
 )
-from app.schemas.report import EventType, Report
+from app.schemas.report import EventType, ReportResponse
 from app.services.events_service import (
     EventStatus,
     get_event_by_id,
@@ -93,11 +94,12 @@ async def get_event(event_id: str, geoCell: str | None = None):
     return EventResponse.from_event(await _get_event_or_404(event_id, geoCell))
 
 
-@router.get("/{event_id}/reports", response_model=list[Report])
-async def list_event_reports(event_id: str, geoCell: str | None = None):
+@router.get("/{event_id}/reports", response_model=list[ReportResponse])
+async def list_event_reports(event_id: str, user_id: CurrentUserId, geoCell: str | None = None):
     """Segnalazioni individuali associate a un Event, dalla più recente."""
     await _get_event_or_404(event_id, geoCell)
     try:
-        return await get_event_reports(event_id)
+        reports = await get_event_reports(event_id)
     except Exception:
         raise _server_error("Errore durante il recupero delle segnalazioni dell'evento")
+    return [ReportResponse.from_report(r, user_id) for r in reports]

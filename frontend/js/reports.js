@@ -20,31 +20,12 @@ async function parseErrorMessage(response) {
 }
 
 async function requestJson(path, options = {}) {
-  const response = await fetch(`${getApiBaseUrl()}${path}`, options);
+  // L'identità anonima è in un cookie del backend; "include" serve in locale, su porte diverse
+  const response = await fetch(`${getApiBaseUrl()}${path}`, { credentials: "include", ...options });
   if (!response.ok) {
     throw new Error(await parseErrorMessage(response));
   }
   return response.json();
-}
-
-/**
- * Identificativo anonimo del dispositivo, inviato come X-User-Id finché non c'è autenticazione.
- * Lo stesso browser è sempre lo stesso utente: più segnalazioni da qui contano come 1 utente.
- * @returns {string}
- */
-function getClientUserId() {
-  const key = "streetsignal.userId";
-  // ?user=<nome> nell'URL imposta l'utente di questo browser (utile per provare la conferma a 3 utenti)
-  const fromUrl = new URLSearchParams(window.location.search).get("user");
-  if (fromUrl) {
-    localStorage.setItem(key, fromUrl);
-  }
-  let id = localStorage.getItem(key);
-  if (!id) {
-    id = crypto.randomUUID();
-    localStorage.setItem(key, id);
-  }
-  return id;
 }
 
 /**
@@ -55,7 +36,7 @@ function getClientUserId() {
 async function submitReport(payload) {
   return requestJson("/reports", {
     method: "POST",
-    headers: { "Content-Type": "application/json", "X-User-Id": getClientUserId() },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
 }
@@ -184,6 +165,6 @@ async function fetchEventReports(event) {
 async function withdrawReport(reportId) {
   return requestJson(`/reports/${encodeURIComponent(reportId)}/withdraw`, {
     method: "POST",
-    headers: { Accept: "application/json", "X-User-Id": getClientUserId() },
+    headers: { Accept: "application/json" },
   });
 }
