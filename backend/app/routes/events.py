@@ -2,6 +2,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.security import CurrentUserId
 from app.database.cosmos_operations import InvalidContinuationTokenError
+from app.routes.errors import server_error
 from app.schemas.event import EventResponse
 from app.schemas.pagination import (
     DEFAULT_PAGE_SIZE,
@@ -22,10 +23,6 @@ router = APIRouter(
     prefix="/events",
     tags=["Events"]
 )
-
-
-def _server_error(detail: str) -> HTTPException:
-    return HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail)
 
 
 @router.get("", response_model=Page[EventResponse])
@@ -49,8 +46,8 @@ async def list_events(
         )
     except InvalidContinuationTokenError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="continuationToken non valido")
-    except Exception:
-        raise _server_error("Errore durante il recupero degli eventi da Cosmos DB")
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero degli eventi da Cosmos DB")
     return Page[EventResponse](
         items=[EventResponse.from_event(e) for e in events], continuationToken=next_token
     )
@@ -73,16 +70,16 @@ async def list_nearby_events(
             event_type=eventType,
             status=event_status,
         )
-    except Exception:
-        raise _server_error("Errore durante il recupero degli eventi nelle vicinanze da Cosmos DB")
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero degli eventi nelle vicinanze da Cosmos DB")
     return [EventResponse.from_event(e) for e in events]
 
 
 async def _get_event_or_404(event_id: str, geo_cell: str | None):
     try:
         event = await get_event_by_id(event_id, geo_cell)
-    except Exception:
-        raise _server_error("Errore durante il recupero dell'evento da Cosmos DB")
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero dell'evento da Cosmos DB")
     if event is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Evento non trovato")
     return event
@@ -100,6 +97,6 @@ async def list_event_reports(event_id: str, user_id: CurrentUserId, geoCell: str
     await _get_event_or_404(event_id, geoCell)
     try:
         reports = await get_event_reports(event_id)
-    except Exception:
-        raise _server_error("Errore durante il recupero delle segnalazioni dell'evento")
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero delle segnalazioni dell'evento")
     return [ReportResponse.from_report(r, user_id) for r in reports]

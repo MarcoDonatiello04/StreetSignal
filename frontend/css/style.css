@@ -354,6 +354,18 @@ button:disabled {
   border: 1px solid var(--error-border);
 }
 
+#reports-status {
+  position: absolute;
+  top: 8.25rem; /* sotto la barra anche su due righe, tra i margini dei pulsanti rapidi */
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  width: max-content;
+  max-width: calc(100% - 8rem);
+  margin: 0;
+  box-shadow: var(--shadow-md);
+}
+
 /* --- Reports List --- */
 .reports-list {
   display: flex;

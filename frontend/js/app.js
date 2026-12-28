@@ -73,7 +73,8 @@ let activeSeverityFilter = "all";
 let activeTab = "reports";
 let selectedReportId = null;
 let isFetchingReports = false;
-let lastFetchTimestamp = 0;
+let lastFetchTimestamp = 0; // 0 = eventi mai caricati: "nessun evento" non si può ancora dire
+let lastFetchFailed = false;
 let lastRenderedSignature = null;
 let refreshTimerId = null;
 
@@ -110,7 +111,7 @@ function getFilteredReports() {
 
 function computeListSignature(reports) {
   if (!Array.isArray(reports) || reports.length === 0) {
-    return `${activeSeverityFilter}:empty`;
+    return `${activeSeverityFilter}:${lastFetchTimestamp ? "empty" : "not-loaded"}`;
   }
   const itemsKey = reports
     .map((r) => `${r?.id || ""}|${r?.severity || ""}|${r?.status || ""}|${r?.reportCount || ""}|${r?.lastReportedAt || ""}`)
@@ -124,19 +125,22 @@ function updateReportsView(forceRender = false) {
   const nextSignature = computeListSignature(filtered);
 
   if (reportsCountBadge) {
-    reportsCountBadge.textContent = String(allReports.length);
+    reportsCountBadge.textContent = lastFetchTimestamp ? String(allReports.length) : "–";
   }
   // Visibile anche a pannello ridotto
   const confirmedCount = allReports.filter((r) => r.status === "confirmed").length;
-  document.getElementById("browse-summary").textContent =
-    `${allReports.length} ${allReports.length === 1 ? "evento attivo" : "eventi attivi"} · ${confirmedCount} confermati`;
+  document.getElementById("browse-summary").textContent = lastFetchTimestamp
+    ? `${allReports.length} ${allReports.length === 1 ? "evento attivo" : "eventi attivi"} · ${lastFetchFailed ? "non aggiornati" : `${confirmedCount} confermati`}`
+    : "Eventi non caricati";
 
   if (forceRender || nextSignature !== lastRenderedSignature) {
     lastRenderedSignature = nextSignature;
     renderReportList(
       reportsList,
       filtered,
-      activeSeverityFilter === "all"
+      !lastFetchTimestamp
+        ? "Eventi non caricati."
+        : activeSeverityFilter === "all"
         ? "Nessuna segnalazione presente."
         : "Nessuna segnalazione per la gravità selezionata."
     );
@@ -301,12 +305,20 @@ async function loadReports({ silent = false } = {}) {
     // La mappa mostra gli Event aggregati: un marker per Event, non per Report
     const reports = await fetchEvents();
     lastFetchTimestamp = Date.now();
+    lastFetchFailed = false;
     allReports = Array.isArray(reports) ? reports : [];
     clearBoxStatus(reportsStatusBox);
     updateReportsView();
   } catch (error) {
     // Mantiene i marker e i dati già caricati in caso di errore temporaneo del backend.
-    showBoxStatus(reportsStatusBox, `Errore durante il recupero: ${error.message}`, "error");
+    lastFetchFailed = true;
+    updateReportsView();
+    const lastUpdate = new Date(lastFetchTimestamp).toLocaleTimeString("it-IT", { hour: "2-digit", minute: "2-digit" });
+    showBoxStatus(
+      reportsStatusBox,
+      `${lastFetchTimestamp ? `Eventi fermi alle ${lastUpdate}` : "Eventi non caricati"}: ${error.message}`,
+      "error"
+    );
   } finally {
     isFetchingReports = false;
     if (!silent) {

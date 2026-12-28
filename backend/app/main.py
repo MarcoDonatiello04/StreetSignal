@@ -1,4 +1,5 @@
 
+import asyncio
 import os
 from contextlib import asynccontextmanager
 
@@ -13,7 +14,7 @@ from app.core.azure_maps_auth import (
     start_azure_maps_auth,
 )
 from app.core.monitoring import setup_monitoring
-from app.database.cosmos import CONTAINER_NAMES, connect_to_cosmos, close_cosmos, get_container
+from app.database.cosmos import check_cosmos, close_cosmos, start_cosmos
 from app.services.maps_service import close_maps_session, start_maps_session
 
 
@@ -21,11 +22,14 @@ from app.services.maps_service import close_maps_session, start_maps_session
 async def lifespan(app: FastAPI):
     start_azure_maps_auth()
     start_maps_session()
+    start_cosmos()
+    # In background: un guasto di Cosmos finisce nei log senza ritardare o bloccare l'avvio
+    cosmos_check = asyncio.create_task(check_cosmos())
     try:
-        await connect_to_cosmos()
         yield
-        await close_cosmos()
     finally:
+        cosmos_check.cancel()
+        await close_cosmos()
         await close_maps_session()
         await close_azure_maps_auth()
 
@@ -67,35 +71,21 @@ def liveness():
     return {"status": "backend is alive"}
 
 
-async def _check_database() -> JSONResponse | None:
-    """Verifica che i container usati dall'app (Reports, Events, EventParticipants) siano
-    raggiungibili e restituisce 503 in caso di errore."""
-    try:
-        for name in CONTAINER_NAMES:
-            await get_container(name).read()
-    except Exception:
+# Prontezza: solo se il backend può ricevere richieste. Cosmos non va controllato qui, perché un
+# suo guasto toglierebbe dal traffico anche /maps/token, che non lo usa.
+@app.get("/health/readiness")
+def readiness():
+    return {"status": "Backend is ready"}
+
+
+# Diagnostica del database (non è una probe): da controllare dopo ogni deploy
+@app.get("/health/db")
+async def health_db():
+    if not await check_cosmos():
         return JSONResponse(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             content={"status": "Database connection is unavailable"}
         )
-    return None
-
-
-# Definizione dell'endpoint per il controllo dello stato di prontezza dell'applicazione
-@app.get("/health/readiness")
-async def readiness():
-    error_response = await _check_database()
-    if error_response is not None:
-        return error_response
-    return {"status": "Backend is ready"}
-
-
-# Definizione dell'endpoint per il controllo dello stato di connessione al database
-@app.get("/health/db")
-async def health_db():
-    error_response = await _check_database()
-    if error_response is not None:
-        return error_response
     return {"status": "Database connection is healthy"}
 
 
