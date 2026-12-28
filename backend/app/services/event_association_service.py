@@ -74,8 +74,9 @@ async def _compensate(*deletions: tuple[str, str, str]) -> None:
             await delete_item(item_id, partition_key, container_name=container_name)
         except Exception:
             logger.exception(
-                "Compensazione fallita: %s/%s non eliminato (container=%s)",
-                partition_key, item_id, container_name,
+                # Niente id: per un partecipante è lo userId
+                "Compensazione fallita: documento non eliminato (partition_key=%s, container=%s)",
+                partition_key, container_name,
             )
 
 

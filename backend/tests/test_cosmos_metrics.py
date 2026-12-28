@@ -132,7 +132,7 @@ def test_crud_and_query_metrics_logging(monkeypatch, caplog):
     assert "CREATE | partition_key=sr2yk6 | RU consumate: 6.29" in messages
     assert "READ | partition_key=sr2yk6 | RU consumate: 1.00" in messages
     assert "DELETE | partition_key=sr2yk6 | RU consumate: 6.43" in messages
-    assert "QUERY (cross-partition) | RU totali: 4.25 | Richieste HTTP: 2 | Documenti: 2" in messages
+    assert "QUERY reports (cross-partition) | RU totali: 4.25 | Richieste HTTP: 2 | Documenti: 2" in messages
     assert "INDEX_WARNING (cross-partition | http_req=1)" in messages
 
 
