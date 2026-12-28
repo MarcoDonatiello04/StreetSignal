@@ -13,39 +13,6 @@
     });
   }
 
-  async function fetchIpLocationFallback() {
-    const providers = [
-      {
-        url: "https://ipwho.is/",
-        parse: (d) =>
-          d && d.success !== false ? { lat: Number(d.latitude), lon: Number(d.longitude), city: d.city } : null,
-      },
-      {
-        url: "https://ipapi.co/json/",
-        parse: (d) => (d && !d.error ? { lat: Number(d.latitude), lon: Number(d.longitude), city: d.city } : null),
-      },
-    ];
-
-    for (const provider of providers) {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
-      try {
-        const res = await fetch(provider.url, { signal: controller.signal });
-        if (!res.ok) continue;
-        const data = await res.json();
-        const parsed = provider.parse(data);
-        if (parsed && Number.isFinite(parsed.lat) && Number.isFinite(parsed.lon)) {
-          return { latitude: parsed.lat, longitude: parsed.lon, city: parsed.city || null };
-        }
-      } catch {
-        // Prova il provider successivo.
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-    return null;
-  }
-
   async function obtainCurrentPosition({ centerMap = true, zoom = 16 } = {}) {
     let result = null;
 
@@ -74,20 +41,8 @@
             source: "gps",
           };
         } catch {
-          // Prosegue con fallback IP.
+          // Prosegue con il centro della mappa.
         }
-      }
-    }
-
-    if (!result) {
-      const ipLoc = await fetchIpLocationFallback();
-      if (ipLoc) {
-        result = {
-          latitude: ipLoc.latitude,
-          longitude: ipLoc.longitude,
-          city: ipLoc.city,
-          source: "ip",
-        };
       }
     }
 
@@ -103,7 +58,10 @@
     }
 
     if (window.StreetSignalMap) {
-      window.StreetSignalMap.setUserLocation(result.longitude, result.latitude);
+      // Il centro della mappa non è la posizione dell'utente: niente puntino blu
+      if (result.source === "gps") {
+        window.StreetSignalMap.setUserLocation(result.longitude, result.latitude);
+      }
       if (centerMap) {
         const targetZoom = result.source === "gps" ? zoom : Math.min(zoom, 14);
         window.StreetSignalMap.centerOn(result.longitude, result.latitude, targetZoom);

@@ -762,9 +762,7 @@ async function fillFormWithCurrentLocation() {
       if (roadNameClearBtn) roadNameClearBtn.hidden = false;
     }
 
-    if (pos.source === "ip") {
-      showStatus("Posizione approssimativa rilevata tramite rete e mostrata sulla mappa.", "success");
-    } else if (pos.source === "fallback") {
+    if (pos.source === "fallback") {
       showStatus("Geolocalizzazione precisa non disponibile: usato il centro mappa attuale.", "success");
     }
   } finally {
