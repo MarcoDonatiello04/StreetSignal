@@ -807,7 +807,6 @@ form.addEventListener("submit", async (event) => {
   const payload = {
     eventType: form.elements.eventType.value,
     severity: form.elements.severity.value,
-    direction: form.elements.direction.value || "unknown",
     description: description.length > 0 ? description : null,
     road: roadName.length > 0 ? { name: roadName } : null,
     location: {

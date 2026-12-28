@@ -8,7 +8,7 @@ from azure.cosmos.exceptions import (
     CosmosResourceNotFoundError,
 )
 
-from app.core.config import EVENT_AGGREGATION_DISTANCE_M, GEOCELL_PRECISION
+from app.core.config import AGGREGATION_DISTANCE_BY_EVENT, GEOCELL_PRECISION
 from app.schemas.report import GeoJSONPoint, ReportCreate
 from app.services import event_association_service as assoc
 from app.services import events_service
@@ -145,8 +145,28 @@ def submit(lat, lon, user="u1", event_type="accident", severity="high"):
     return asyncio.run(assoc.submit_report(data, user))
 
 
-def test_aggregation_radius_comes_from_config():
-    assert EVENT_AGGREGATION_DISTANCE_M == 30
+@pytest.mark.parametrize("event_type, distance", AGGREGATION_DISTANCE_BY_EVENT.items())
+def test_each_type_aggregates_within_its_own_distance(db, event_type, distance):
+    first = submit(LAT, LON, user="alice", event_type=event_type)
+    inside = submit(*offset(LAT, LON, east_m=distance - 1), user="bob", event_type=event_type)
+    outside = submit(*offset(LAT, LON, east_m=-2), user="carol", event_type=event_type)
+    assert inside.eventId == first.eventId
+    # A 2 m dalla prima ma oltre la distanza dalla seconda: resta la regola anti-catena
+    assert outside.eventId != first.eventId
+
+
+def test_nearby_finds_event_whose_first_report_is_in_a_far_cell(db):
+    import geohash2
+
+    # Il primo Report, a 5 m dal bordo est della cella, fissa la geoCell; la media si sposta 249 m a est
+    c_lat, c_lon, _, lon_err = geohash2.decode_exactly(encode_geohash(LAT, LON, GEOCELL_PRECISION))
+    start = offset(c_lat, c_lon + lon_err, east_m=-5)
+    first = submit(*start, user="alice", event_type="weather")
+    submit(*offset(*start, east_m=498), user="bob", event_type="weather")
+    for metres in range(1000, 5250, 50):  # utente a est, con l'Event sempre entro il raggio
+        user = offset(*start, east_m=metres)
+        found = asyncio.run(events_service.get_nearby_events(*user, metres - 248))
+        assert [e.id for e in found] == [first.eventId]
 
 
 def test_first_report_creates_pending_event(db):
@@ -189,9 +209,9 @@ def test_same_user_counts_once_and_three_users_confirm(db):
 
 
 def test_nearest_compatible_event_is_selected(db):
-    # Due Event a 34 m l'uno dall'altro (quindi separati), a 20 m e 14 m dal nuovo punto
-    far = submit(*offset(LAT, LON, north_m=20), user="alice")
-    near = submit(*offset(LAT, LON, north_m=-14), user="bob")
+    # Due Event a 110 m l'uno dall'altro (quindi separati), a 60 m e 50 m dal nuovo punto
+    far = submit(*offset(LAT, LON, north_m=60), user="alice")
+    near = submit(*offset(LAT, LON, north_m=-50), user="bob")
     assert far.eventId != near.eventId
     report = submit(LAT, LON, user="carol")
     assert report.eventId == near.eventId
@@ -206,7 +226,7 @@ def test_events_of_other_type_are_ignored(db):
 
 def test_events_outside_radius_are_ignored(db):
     first = submit(LAT, LON)
-    other = submit(*offset(LAT, LON, east_m=EVENT_AGGREGATION_DISTANCE_M + 5))
+    other = submit(*offset(LAT, LON, east_m=AGGREGATION_DISTANCE_BY_EVENT["accident"] + 5))
     assert other.eventId != first.eventId
 
 
@@ -227,10 +247,10 @@ def test_event_in_adjacent_cell_is_found(db):
 
 def test_no_chain_aggregation(db):
     a = submit(LAT, LON, user="alice")
-    b = submit(*offset(LAT, LON, east_m=25), user="bob")
+    b = submit(*offset(LAT, LON, east_m=80), user="bob")
     assert b.eventId == a.eventId
-    # C dista 25 m da B ma 50 m da A: non può entrare nell'Event
-    c = submit(*offset(LAT, LON, east_m=50), user="carol")
+    # C dista 80 m da B ma 160 m da A: non può entrare nell'Event
+    c = submit(*offset(LAT, LON, east_m=160), user="carol")
     assert c.eventId != a.eventId
     assert len(db.events()) == 2
 
@@ -521,11 +541,11 @@ def test_withdraw_updates_counts_mean_and_confirmation(db):
 
 def test_withdrawn_report_no_longer_blocks_or_joins_aggregation(db):
     a = submit(LAT, LON, user="alice")
-    b = submit(*offset(LAT, LON, east_m=25), user="bob")
+    b = submit(*offset(LAT, LON, east_m=80), user="bob")
     assert b.eventId == a.eventId
-    # Con A attivo, C (45 m da A) non può entrare; ritirato A, C dista 20 m da B ed entra
+    # Con A attivo, C (160 m da A) non può entrare; ritirato A, C dista 80 m da B ed entra
     withdraw(a.id, "alice")
-    c = submit(*offset(LAT, LON, east_m=45), user="carol")
+    c = submit(*offset(LAT, LON, east_m=160), user="carol")
     assert c.eventId == a.eventId
     assert_consistent(db)
 

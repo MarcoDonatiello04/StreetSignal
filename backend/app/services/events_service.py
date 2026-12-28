@@ -9,7 +9,7 @@ from azure.cosmos.exceptions import (
 )
 
 from app.core.config import (
-    EVENT_AGGREGATION_DISTANCE_M,
+    AGGREGATION_DISTANCE_BY_EVENT,
     EVENT_UPDATE_MAX_ATTEMPTS,
     GEOCELL_PRECISION,
     TTL_BY_EVENT,
@@ -87,7 +87,7 @@ async def find_candidate_events(
     longitude: float,
     latitude: float,
     event_type: EventType,
-    max_distance_m: float = EVENT_AGGREGATION_DISTANCE_M,
+    max_distance_m: float,
 ) -> list[tuple[Event, float]]:
     """Trova tutti gli Event dello stesso tipo entro max_distance_m da una nuova segnalazione.
 
@@ -109,7 +109,7 @@ async def get_reports_by_event(
     event_ids: list[str],
     longitude: float,
     latitude: float,
-    max_distance_m: float = EVENT_AGGREGATION_DISTANCE_M,
+    max_distance_m: float,
 ) -> dict[str, list[Report]]:
     """Recupera i Report validi associati agli Event indicati, raggruppati per eventId.
 
@@ -347,7 +347,16 @@ async def get_nearby_events(
     status: EventStatus | None = None,
 ) -> list[Event]:
     """Event la cui posizione media dista al più `radius` metri, dal più vicino."""
-    geocells = get_search_geohashes(latitude, longitude, radius, GEOCELL_PRECISION)
+    # geoCell è quella della prima segnalazione, che può distare dalla posizione media fino
+    # alla distanza di aggregazione: senza questo margine un Event vicino sfuggirebbe
+    # shortcut: se la prima segnalazione scade e le nuove si spostano, lo scarto può superare
+    # il margine; se accade davvero, riassegnare la geoCell durante il ricalcolo
+    margin = (
+        AGGREGATION_DISTANCE_BY_EVENT[event_type]
+        if event_type
+        else max(AGGREGATION_DISTANCE_BY_EVENT.values())
+    )
+    geocells = get_search_geohashes(latitude, longitude, radius + margin, GEOCELL_PRECISION)
     where, parameters = _event_filters(event_type, status)
     items = await get_items_by_geocells(
         geocells,

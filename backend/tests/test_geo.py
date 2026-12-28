@@ -1,13 +1,15 @@
 import asyncio
 import math
+from typing import get_args
 
 import geohash2
 import pytest
 
-from app.core.config import EVENT_AGGREGATION_DISTANCE_M, GEOCELL_PRECISION
+from app.core.config import AGGREGATION_DISTANCE_BY_EVENT, GEOCELL_PRECISION
 from app.services import events_service
 from app.services.events_service import filter_events_by_distance, find_candidate_events
 from app.schemas.event import Event
+from app.schemas.report import EventType
 from app.utils.geohash_utils import (
     encode_geohash,
     get_neighbor_geohashes,
@@ -45,7 +47,7 @@ def _event(event_id, lat, lon, event_type="accident"):
 
 
 def test_config_defaults():
-    assert EVENT_AGGREGATION_DISTANCE_M == 30
+    assert set(AGGREGATION_DISTANCE_BY_EVENT) == set(get_args(EventType))
     assert GEOCELL_PRECISION == 6
 
 
@@ -88,6 +90,21 @@ def test_search_geohashes_include_neighbor_cell_near_border():
     ev_lat, ev_lon = _offset(lat, lon, east_m=25)
     assert encode_geohash(ev_lat, ev_lon, 6) != encode_geohash(lat, lon, 6)
     assert encode_geohash(ev_lat, ev_lon, 6) in get_search_geohashes(lat, lon, 30, 6)
+
+
+def test_search_geohashes_cover_the_widest_aggregation_search():
+    # submit_report cerca fino al doppio della distanza: oltre la portata delle 8 celle vicine
+    radius = 2 * max(AGGREGATION_DISTANCE_BY_EVENT.values())
+    c_lat, c_lon, lat_err, lon_err = geohash2.decode_exactly(encode_geohash(NAPOLI_LAT, NAPOLI_LON, 6))
+    for d_lat in (-0.999, 0, 0.999):
+        for d_lon in (-0.999, 0, 0.999):
+            lat, lon = c_lat + d_lat * lat_err, c_lon + d_lon * lon_err
+            cells = set(get_search_geohashes(lat, lon, radius, 6))
+            for angle in range(0, 360, 5):
+                for r in (0.25, 0.5, 0.75, 0.999):
+                    north = radius * r * math.cos(math.radians(angle))
+                    east = radius * r * math.sin(math.radians(angle))
+                    assert encode_geohash(*_offset(lat, lon, north, east), 6) in cells
 
 
 def test_search_geohashes_at_high_latitude():
@@ -133,7 +150,7 @@ def test_find_candidate_events_queries_all_cells_and_filters_type(monkeypatch):
 
     monkeypatch.setattr(events_service, "get_items_by_geocells", fake_get_items_by_geocells)
 
-    result = asyncio.run(find_candidate_events(lon, lat, "accident"))
+    result = asyncio.run(find_candidate_events(lon, lat, "accident", 30))
 
     assert [e.id for e, _ in result] == ["a", "b"]
     assert captured["container"] == "events"

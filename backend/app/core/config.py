@@ -3,15 +3,23 @@ import os
 
 # Precisione Geohash delle partition key /geoCell (Reports ed Events).
 # A 6 caratteri una cella misura circa 1,2 km x 0,6 km all'equatore (~0,9 x 0,6 km a Napoli):
-# la cella con le 8 adiacenti copre ampiamente la distanza di aggregazione e
-# /reports/nearby resta gestibile fino a 5 km con un numero contenuto di query.
+# la cella con le 8 adiacenti copre da sola almeno 600 m; per raggi maggiori
+# get_search_geohashes aggiunge altre celle, e /reports/nearby resta gestibile fino a 5 km
+# con un numero contenuto di query.
 GEOCELL_PRECISION = 6
 
-# Distanza massima (metri) tra una segnalazione e un Event per considerarlo candidato.
-EVENT_AGGREGATION_DISTANCE_M = float(os.getenv("EVENT_AGGREGATION_DISTANCE_M", "30"))
-
-if EVENT_AGGREGATION_DISTANCE_M <= 0:
-    raise ValueError("EVENT_AGGREGATION_DISTANCE_M deve essere maggiore di zero")
+# Distanza massima (metri) tra due segnalazioni dello stesso Event, per tipo: un problema
+# puntuale (buca) ha una distanza breve, uno esteso (coda, meteo) una più ampia.
+AGGREGATION_DISTANCE_BY_EVENT = {
+    "pothole": 20,
+    "vehicle_stopped": 50,
+    "accident": 100,
+    "roadworks": 150,
+    "road_closed": 200,
+    "slow_traffic": 300,
+    "traffic_jam": 300,
+    "weather": 500,
+}
 
 # Tentativi di aggiornamento di un Event in caso di conflitto ETag (412) prima di arrendersi.
 EVENT_UPDATE_MAX_ATTEMPTS = 5

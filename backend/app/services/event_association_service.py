@@ -9,7 +9,7 @@ from azure.cosmos.exceptions import (
     CosmosResourceExistsError,
 )
 
-from app.core.config import EVENT_AGGREGATION_DISTANCE_M
+from app.core.config import AGGREGATION_DISTANCE_BY_EVENT, TTL_BY_EVENT
 from app.database.cosmos_operations import (
     create_item,
     delete_item,
@@ -27,7 +27,6 @@ from app.services.events_service import (
     recalculate_event,
     update_event_with_report,
 )
-from app.core.config import TTL_BY_EVENT
 from app.services.reports_service import create_report, parse_report_item
 from app.utils.geohash_utils import haversine_distance_m
 
@@ -182,7 +181,7 @@ async def _attach_to_event(
 async def submit_report(data: ReportCreate, user_id: str) -> Report:
     """Salva una nuova segnalazione associandola all'Event compatibile più vicino o a uno nuovo."""
     longitude, latitude = data.location.coordinates
-    radius = EVENT_AGGREGATION_DISTANCE_M
+    radius = AGGREGATION_DISTANCE_BY_EVENT[data.eventType]
     now = datetime.now(timezone.utc)
 
     # Filtro largo (2 * raggio): la media può spostarsi; la regola esatta la applica select_event
