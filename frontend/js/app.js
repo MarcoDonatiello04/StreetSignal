@@ -3,7 +3,6 @@ const latitudeInput = document.getElementById("latitude");
 const longitudeInput = document.getElementById("longitude");
 const roadNameInput = document.getElementById("road-name");
 const descriptionInput = document.getElementById("description");
-const photoUrlInput = document.getElementById("photo-url");
 const geoBtn = document.getElementById("geo-btn");
 const submitBtn = document.getElementById("submit-btn");
 const statusBox = document.getElementById("form-status");
@@ -500,14 +499,6 @@ function renderEventReports(reports) {
       p.textContent = text;
       li.appendChild(p);
     }
-    if (report.photoUrl && /^https?:\/\//i.test(report.photoUrl)) {
-      const link = document.createElement("a");
-      link.href = report.photoUrl;
-      link.target = "_blank";
-      link.rel = "noopener noreferrer";
-      link.textContent = "Foto";
-      li.appendChild(link);
-    }
     if (report.userId === me) li.appendChild(createDeleteButton(report));
     eventSheetReports.appendChild(li);
   }
@@ -812,7 +803,6 @@ form.addEventListener("submit", async (event) => {
   const latitude = Number.parseFloat(latitudeInput.value);
   const longitude = Number.parseFloat(longitudeInput.value);
   const description = descriptionInput.value.trim();
-  const photoUrl = photoUrlInput.value.trim();
   const roadName = roadNameInput.value.trim();
 
   const payload = {
@@ -825,7 +815,6 @@ form.addEventListener("submit", async (event) => {
       type: "Point",
       coordinates: [longitude, latitude],
     },
-    photoUrl: photoUrl.length > 0 ? photoUrl : null,
   };
 
   submitBtn.disabled = true;

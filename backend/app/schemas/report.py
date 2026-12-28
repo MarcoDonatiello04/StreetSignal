@@ -3,7 +3,6 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import (
-    AnyHttpUrl,
     BaseModel,
     ConfigDict,
     Field,
@@ -85,8 +84,6 @@ class ReportCreate(BaseModel):
     road: Road | None = None
 
     location: GeoJSONPoint
-
-    photoUrl: AnyHttpUrl | None = None
 
 
 class Report(ReportCreate):

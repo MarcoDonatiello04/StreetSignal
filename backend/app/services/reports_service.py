@@ -22,8 +22,8 @@ def compute_geo_cell(
     return encode_geohash(latitude, longitude, precision)
 
 
-# Campi dei Report salvati prima dell'introduzione degli Event, non più presenti nel modello
-_LEGACY_REPORT_FIELDS = ("status", "isVerified")
+# Campi non più nel modello ma ancora presenti nei Report già salvati: vanno scartati in lettura
+_LEGACY_REPORT_FIELDS = ("status", "isVerified", "photoUrl")
 
 
 def create_report(data: ReportCreate, user_id: str, event_id: str) -> Report:

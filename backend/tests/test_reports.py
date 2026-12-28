@@ -80,6 +80,7 @@ def test_legacy_report_fields_are_mapped_or_skipped():
         "severity": "high",
         "status": "active",
         "isVerified": False,
+        "photoUrl": "https://example.com/foto.jpg",
         "location": {"type": "Point", "coordinates": [14.2681, 40.8518]},
     }
     # Senza eventId il documento legacy viene scartato invece di far fallire l'endpoint
@@ -87,6 +88,17 @@ def test_legacy_report_fields_are_mapped_or_skipped():
 
     report = reports_service.parse_report_item({**legacy, "eventId": "e1"})
     assert report.userId == "TODO"
+    assert "photoUrl" not in report.model_dump()
+
+
+def test_report_create_rejects_photo_url():
+    with pytest.raises(ValidationError, match="photoUrl"):
+        ReportCreate(
+            eventType="accident",
+            severity="high",
+            location=GeoJSONPoint(coordinates=[14.2681, 40.8518]),
+            photoUrl="https://example.com/foto.jpg",
+        )
 
 
 def test_normalize_cosmos_item_strips_legacy_road_fields():
