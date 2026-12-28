@@ -76,13 +76,6 @@ class ReportCreate(BaseModel):
 
     severity: Severity
 
-    direction: Literal[
-        "northbound",
-        "southbound",
-        "both",
-        "unknown",
-    ] = "unknown"
-
     description: str | None = Field(
         default=None,
         max_length=500

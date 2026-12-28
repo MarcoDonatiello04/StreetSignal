@@ -23,7 +23,7 @@ def compute_geo_cell(
 
 
 # Campi non più nel modello ma ancora presenti nei Report già salvati: vanno scartati in lettura
-_LEGACY_REPORT_FIELDS = ("status", "isVerified", "photoUrl")
+_LEGACY_REPORT_FIELDS = ("status", "isVerified", "photoUrl", "direction")
 
 
 def create_report(data: ReportCreate, user_id: str, event_id: str) -> Report:
