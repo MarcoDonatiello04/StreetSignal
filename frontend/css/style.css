@@ -1132,16 +1132,6 @@ button:disabled {
   padding-top: 0.45rem;
 }
 
-.ss-popup-photo {
-  margin-top: 0.55rem;
-  width: 100%;
-  max-height: 140px;
-  object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  display: block;
-}
-
 /* --- Puntino blu posizione utente (stile Google Maps) --- */
 .ss-user-location-dot {
   position: relative;
@@ -1512,12 +1502,6 @@ button:disabled {
   margin: 0.35rem 0 0;
   font-size: 0.86rem;
   line-height: 1.4;
-}
-
-.event-report a {
-  display: inline-block;
-  margin-top: 0.3rem;
-  font-size: 0.82rem;
 }
 
 .meta-chip.chip-mine {
