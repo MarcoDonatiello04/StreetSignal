@@ -61,6 +61,9 @@ def parse_report_item(item: dict) -> Report | None:
     if not cleaned.get("eventId"):
         logger.warning("Report %s senza eventId ignorato (documento legacy)", cleaned.get("id"))
         return None
+    if cleaned.get("eventType") not in TTL_BY_EVENT:
+        logger.warning("Report %s di tipo non più supportato ignorato", cleaned.get("id"))
+        return None
     return Report.model_validate(cleaned)
 
 

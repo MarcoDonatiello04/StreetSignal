@@ -59,6 +59,11 @@ class EventUpdateConflictError(Exception):
     """L'Event è stato modificato da altre richieste per troppi tentativi consecutivi."""
 
 
+def parse_event_items(items: list[dict]) -> list[Event]:
+    """Event letti da Cosmos, esclusi quelli di un tipo non più supportato (es. free_flow)."""
+    return [Event.model_validate(item) for item in items if item.get("eventType") in TTL_BY_EVENT]
+
+
 def filter_events_by_distance(
     events: list[Event],
     latitude: float,
@@ -315,7 +320,7 @@ async def get_events_page(
         max_item_count=limit,
         continuation_token=continuation_token,
     )
-    events = await refresh_expired([Event.model_validate(item) for item in items], status)
+    events = await refresh_expired(parse_event_items(items), status)
     return events, next_token
 
 
@@ -335,7 +340,7 @@ async def get_nearby_events(
         parameters=parameters,
         container_name="events",
     )
-    events = await refresh_expired([Event.model_validate(item) for item in items], status)
+    events = await refresh_expired(parse_event_items(items), status)
     return [event for event, _ in filter_events_by_distance(events, latitude, longitude, radius)]
 
 
@@ -343,7 +348,7 @@ async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event |
     """Dettaglio di un Event: lettura puntuale se si conosce la geoCell, altrimenti query per id."""
     if geo_cell is not None:
         try:
-            event = Event.model_validate(await get_item(event_id, geo_cell, container_name="events"))
+            items = [await get_item(event_id, geo_cell, container_name="events")]
         except CosmosResourceNotFoundError:
             return None
     else:
@@ -352,10 +357,7 @@ async def get_event_by_id(event_id: str, geo_cell: str | None = None) -> Event |
             parameters=[{"name": "@id", "value": event_id}],
             container_name="events",
         )
-        if not items:
-            return None
-        event = Event.model_validate(items[0])
-    refreshed = await refresh_expired([event])
+    refreshed = await refresh_expired(parse_event_items(items))
     return refreshed[0] if refreshed else None
 
 

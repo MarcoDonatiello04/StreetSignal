@@ -151,7 +151,7 @@
     accident: '<path d="M12 4 21 19H3Z"/><path d="M12 10v4M12 16.5v.5"/>',
     traffic_jam: '<path d="M4 8h16M4 12h12M4 16h8"/>',
     slow_traffic: '<path d="M4 16a8 8 0 0 1 16 0"/><path d="m12 16-4-4"/>',
-    free_flow: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+    pothole: '<path d="M2 9h5c0 8 10 8 10 0h5"/>',
     roadworks: '<path d="M9.5 4h5l4.5 15H5Z"/><path d="M7.7 12h8.6M6.6 16h10.8"/>',
     road_closed: '<circle cx="12" cy="12" r="8"/><path d="M7.5 12h9"/>',
     vehicle_stopped: '<path d="M4 15l2-6h12l2 6v2H4Z"/><circle cx="8" cy="18" r="1.4"/><circle cx="16" cy="18" r="1.4"/>',

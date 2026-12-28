@@ -45,7 +45,6 @@ USER_ID_PATTERN = r"^[^/\\?#]+$"
 USER_ID_MAX_LENGTH = 255
 
 EventType = Literal[
-    "free_flow",
     "slow_traffic",
     "traffic_jam",
     "accident",
@@ -53,6 +52,7 @@ EventType = Literal[
     "road_closed",
     "vehicle_stopped",
     "weather",
+    "pothole",
 ]
 
 Severity = Literal[

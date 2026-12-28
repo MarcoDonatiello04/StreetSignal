@@ -19,7 +19,6 @@ EVENT_UPDATE_MAX_ATTEMPTS = 5
 # Validità (secondi) di una segnalazione per tipo: TTL Cosmos del Report.
 # Un Event resta valido fino a lastReportedAt + la durata del suo tipo.
 TTL_BY_EVENT = {
-    "free_flow": 900,
     "slow_traffic": 1800,
     "traffic_jam": 2700,
     "accident": 7200,
@@ -27,4 +26,6 @@ TTL_BY_EVENT = {
     "road_closed": 21600,
     "vehicle_stopped": 3600,
     "weather": 1800,
+    # Una buca resta finché non viene riparata: 7 giorni, prolungati da ogni nuova segnalazione
+    "pothole": 604800,
 }
