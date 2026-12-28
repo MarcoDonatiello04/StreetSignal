@@ -9,7 +9,7 @@
   <link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
   <meta name="theme-color" content="#0a5ce0">
   <link rel="stylesheet" href="https://atlas.microsoft.com/sdk/javascript/mapcontrol/3/atlas.min.css">
-  <link rel="stylesheet" href="css/style.css?v=18">
+  <link rel="stylesheet" href="css/style.css?v=19">
 </head>
 <body>
   <div class="app-shell">
@@ -150,6 +150,9 @@
         </div>
       </div>
 
+      <!-- Avviso eventi non caricati o non aggiornati: sulla mappa, perché il pannello Eventi è chiuso all'avvio -->
+      <div id="reports-status" class="status" role="status" aria-live="polite" hidden></div>
+
       <!-- Azioni rapide mappa -->
       <div class="map-quick-actions">
         <button
@@ -218,7 +221,7 @@
               aria-controls="tab-panel-reports"
               data-tab="reports"
             >
-              Eventi <span id="reports-count" class="tab-count">0</span>
+              Eventi <span id="reports-count" class="tab-count">–</span>
             </button>
             <button
               type="button"
@@ -258,7 +261,6 @@
                 <button type="button" class="filter-chip filter-low" data-severity-filter="low">Bassa</button>
               </div>
 
-              <div id="reports-status" class="status" role="status" aria-live="polite" hidden></div>
               <div id="reports-list" class="reports-list"></div>
             </section>
 
@@ -512,6 +514,6 @@
   <script defer src="js/map.js?v=11"></script>
   <script defer src="js/location.js?v=7"></script>
   <script defer src="js/autocomplete.js?v=5"></script>
-  <script defer src="js/app.js?v=17"></script>
+  <script defer src="js/app.js?v=18"></script>
 </body>
 </html>

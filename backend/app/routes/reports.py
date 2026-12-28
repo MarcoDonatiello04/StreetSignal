@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from app.core.config import REPORTS_PER_MINUTE
 from app.core.security import CurrentUserId, NewOrCurrentUserId
 from app.database.cosmos_operations import InvalidContinuationTokenError
+from app.routes.errors import server_error
 from app.schemas.pagination import (
     DEFAULT_PAGE_SIZE,
     MAX_CONTINUATION_TOKEN_LENGTH,
@@ -62,11 +63,8 @@ async def add_report(
     _check_report_limit()
     try:
         report = await submit_report(data, user_id)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Errore durante il salvataggio del report su Cosmos DB"
-        )
+    except Exception as error:
+        raise server_error(error, "Errore durante il salvataggio del report su Cosmos DB")
     return ReportResponse.from_report(report, user_id)
 
 
@@ -85,11 +83,8 @@ async def withdraw(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo l'autore può ritirare la segnalazione",
         )
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Errore durante il ritiro della segnalazione; riprovare per completarlo",
-        )
+    except Exception as error:
+        raise server_error(error, "Errore durante il ritiro della segnalazione; riprovare per completarlo")
     return ReportResponse.from_report(report, user_id)
 
 
@@ -106,11 +101,8 @@ async def list_reports(
         )
     except InvalidContinuationTokenError:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="continuationToken non valido")
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Errore durante il recupero dei report da Cosmos DB"
-        )
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero dei report da Cosmos DB")
     return Page[ReportResponse](
         items=[ReportResponse.from_report(r, user_id) for r in reports], continuationToken=next_token
     )
@@ -130,11 +122,8 @@ async def list_nearby_reports(
             longitude=longitude,
             radius=radius,
         )
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Errore durante il recupero dei report nelle vicinanze da Cosmos DB"
-        )
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero dei report nelle vicinanze da Cosmos DB")
     return [ReportResponse.from_report(r, user_id) for r in reports]
 
 
@@ -143,11 +132,8 @@ async def get_report(report_id: str, user_id: CurrentUserId):
     """Recupera una singola segnalazione tramite ID, restituendo 404 se assente."""
     try:
         report = await get_report_by_id(report_id)
-    except Exception:
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Errore durante il recupero del report da Cosmos DB"
-        )
+    except Exception as error:
+        raise server_error(error, "Errore durante il recupero del report da Cosmos DB")
 
     if report is None:
         raise HTTPException(
