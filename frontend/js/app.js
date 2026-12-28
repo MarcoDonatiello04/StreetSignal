@@ -55,7 +55,7 @@ const EVENT_TYPE_LABELS = {
   accident: "Incidente",
   traffic_jam: "Coda / Traffico bloccato",
   slow_traffic: "Rallentamento",
-  free_flow: "Traffico scorrevole",
+  pothole: "Buca",
   roadworks: "Lavori in corso",
   road_closed: "Strada chiusa",
   vehicle_stopped: "Veicolo fermo",

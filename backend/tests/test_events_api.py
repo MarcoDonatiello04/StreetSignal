@@ -10,6 +10,7 @@ from app.routes import events as events_router
 from app.schemas.event import Event
 from app.schemas.report import Report
 from app.services import events_service
+from app.services.reports_service import parse_report_item
 
 LAT, LON = 40.8518, 14.2681
 M_PER_DEG = 111_195.0
@@ -210,3 +211,41 @@ def test_get_events_without_filters_and_detail_lookup(monkeypatch):
     assert calls[-1] == ("SELECT * FROM c ORDER BY c.lastReportedAt DESC", [], "events")
     assert asyncio.run(events_service.get_event_by_id("e1")).id == "e1"
     assert calls[-1][1] == [{"name": "@id", "value": "e1"}]
+
+
+# --- Tipo rimosso: documenti "free_flow" ancora presenti in Cosmos ----------
+
+
+def test_removed_type_is_rejected_and_old_documents_are_skipped(client, monkeypatch):
+    assert client.get("/events?eventType=free_flow").status_code == 422
+
+    pothole = make_event("e1", event_type="pothole")
+    assert pothole.expiresAt == LAST + timedelta(days=7)
+    docs = [
+        {**pothole.model_dump(mode="json"), "id": "old", "eventType": "free_flow"},
+        pothole.model_dump(mode="json"),
+    ]
+
+    async def fake_page(*args, **kwargs):
+        return docs, None
+
+    async def fake_cells(*args, **kwargs):
+        return docs
+
+    async def fake_old(*args, **kwargs):
+        return docs[0]
+
+    async def fake_query(*args, **kwargs):
+        return docs[:1]
+
+    monkeypatch.setattr(events_service, "query_page", fake_page)
+    monkeypatch.setattr(events_service, "get_items_by_geocells", fake_cells)
+    monkeypatch.setattr(events_service, "get_item", fake_old)
+    monkeypatch.setattr(events_service, "query_items", fake_query)
+
+    events, _ = asyncio.run(events_service.get_events_page())
+    assert [e.id for e in events] == ["e1"]
+    assert [e.id for e in asyncio.run(events_service.get_nearby_events(LAT, LON, 1000))] == ["e1"]
+    assert asyncio.run(events_service.get_event_by_id("old", "cell")) is None
+    assert asyncio.run(events_service.get_event_by_id("old")) is None
+    assert parse_report_item({"id": "r-old", "eventId": "old", "eventType": "free_flow"}) is None
