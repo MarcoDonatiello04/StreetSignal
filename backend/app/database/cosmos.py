@@ -2,6 +2,7 @@ import logging
 import os
 
 from azure.cosmos.aio import CosmosClient
+from azure.identity.aio import DefaultAzureCredential
 
 import app.core.config  # noqa: F401  carica il file .env
 
@@ -9,7 +10,6 @@ logger = logging.getLogger(__name__)
 
 # Configurazione letta dalle variabili d'ambiente
 COSMOS_ENDPOINT = os.environ["COSMOS_ENDPOINT"]
-COSMOS_KEY = os.environ["COSMOS_KEY"]
 COSMOS_DATABASE = os.environ["COSMOS_DATABASE"]
 COSMOS_CONTAINER = os.environ["COSMOS_CONTAINER"]
 COSMOS_EVENTS_CONTAINER = os.getenv("COSMOS_EVENTS_CONTAINER", "Events")
@@ -40,6 +40,7 @@ POPULATE_QUERY_METRICS = _env_flag("COSMOS_POPULATE_QUERY_METRICS", True)
 POPULATE_INDEX_METRICS = _env_flag("COSMOS_POPULATE_INDEX_METRICS", False)
 
 # Riferimenti condivisi all'interno dell'applicazione
+credential: DefaultAzureCredential | None = None
 client: CosmosClient | None = None
 database = None
 container = None
@@ -47,12 +48,11 @@ container = None
 
 async def connect_to_cosmos():
     """Inizializza il client e verifica la connessione a Cosmos DB."""
-    global client, database, container
+    global credential, client, database, container
 
-    client = CosmosClient(
-        url=COSMOS_ENDPOINT,
-        credential=COSMOS_KEY,
-    )
+    # Su Azure usa la Managed Identity indicata da AZURE_CLIENT_ID, in locale "az login"
+    credential = DefaultAzureCredential()
+    client = CosmosClient(url=COSMOS_ENDPOINT, credential=credential)
 
     try:
         database = client.get_database_client(COSMOS_DATABASE)
@@ -70,6 +70,8 @@ async def connect_to_cosmos():
 
     except Exception:
         await client.close()
+        await credential.close()
+        credential = None
         client = None
         database = None
         container = None
@@ -78,11 +80,13 @@ async def connect_to_cosmos():
 
 
 async def close_cosmos():
-    """Chiude il client quando l'applicazione termina."""
-    global client, database, container
+    """Chiude client e credenziale quando l'applicazione termina."""
+    global credential, client, database, container
 
     if client is not None:
         await client.close()
+        await credential.close()
+        credential = None
         client = None
         database = None
         container = None
