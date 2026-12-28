@@ -6,3 +6,4 @@ python-dotenv
 geohash2
 pygeohash
 azure-identity
+azure-monitor-opentelemetry

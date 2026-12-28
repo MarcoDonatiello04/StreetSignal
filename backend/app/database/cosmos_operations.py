@@ -80,7 +80,7 @@ async def query_items(
     e registra RU, Query Metrics e Index Metrics (se abilitate).
     """
     container = get_container(container_name)
-    hook = CosmosMetricsHook("QUERY")
+    hook = CosmosMetricsHook(f"QUERY {container_name}")
 
     use_query_metrics = (
         POPULATE_QUERY_METRICS
@@ -138,7 +138,7 @@ async def query_page(
     parametri, per ottenere la pagina successiva; None significa che non ci sono altre pagine.
     """
     container = get_container(container_name)
-    hook = CosmosMetricsHook("QUERY")
+    hook = CosmosMetricsHook(f"QUERY {container_name}")
     try:
         pager = container.query_items(
             query=query,

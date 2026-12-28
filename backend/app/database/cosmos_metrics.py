@@ -207,7 +207,8 @@ def log_query_metrics(
     scope = f"partition_key={partition_key}" if partition_key is not None else "cross-partition"
 
     logger.info(
-        "[Cosmos DB] QUERY (%s) | RU totali: %.2f | Richieste HTTP: %d | Documenti: %d",
+        "[Cosmos DB] %s (%s) | RU totali: %.2f | Richieste HTTP: %d | Documenti: %d",
+        hook.operation,
         scope,
         hook.total_ru,
         hook.http_requests_count,

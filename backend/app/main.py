@@ -12,6 +12,7 @@ from app.core.azure_maps_auth import (
     get_azure_maps_token,
     start_azure_maps_auth,
 )
+from app.core.monitoring import setup_monitoring
 from app.database.cosmos import CONTAINER_NAMES, connect_to_cosmos, close_cosmos, get_container
 from app.services.maps_service import close_maps_session, start_maps_session
 
@@ -35,6 +36,8 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan
 )
+
+setup_monitoring(app)
 
 app.add_middleware(
     CORSMiddleware,
