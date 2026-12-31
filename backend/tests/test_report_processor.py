@@ -218,10 +218,17 @@ def test_temporary_error_waits_longer_each_time_then_returns_the_message(functio
     assert function_app.waits == [15, 30, 60, 120] and actions.dead == []
 
 
-def test_waits_fit_in_the_lock_renewal(function_app):
+def test_waits_fit_in_the_host_limits(function_app):
     host = json.loads((FUNCTIONS / "report_processor" / "host.json").read_text())
-    h, m, s = map(int, host["extensions"]["serviceBus"]["maxAutoLockRenewalDuration"].split(":"))
-    assert max(function_app.RETRY_DELAYS_S) < h * 3600 + m * 60 + s
+
+    def seconds(value):
+        h, m, s = map(int, value.split(":"))
+        return h * 3600 + m * 60 + s
+
+    assert max(function_app.RETRY_DELAYS_S) < seconds(host["functionTimeout"])
+    # Il rinnovo parte quando si prende la zona: deve bastare per più segnalazioni che falliscono
+    renewal = seconds(host["extensions"]["serviceBus"]["maxAutoLockRenewalDuration"])
+    assert sum(function_app.RETRY_DELAYS_S) * 3 < renewal
 
 
 # --- Recupero dalla dead-letter ---------------------------------------------

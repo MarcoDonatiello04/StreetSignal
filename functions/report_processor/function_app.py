@@ -17,8 +17,9 @@ logger = logging.getLogger("app.report_processor")
 # A INFO l'SDK Azure registra gli URL di Cosmos, che contengono gli id degli utenti
 logging.getLogger("azure").setLevel(logging.WARNING)
 
-# Attesa prima di restituire il messaggio alla coda, che lo riconsegna subito. Deve restare sotto
-# maxAutoLockRenewalDuration (host.json); al quinto fallimento la coda lo sposta nella dead-letter
+# Attesa prima di restituire il messaggio alla coda, che lo riconsegna subito; al quinto fallimento
+# la coda lo sposta nella dead-letter. In host.json ogni attesa deve stare sotto functionTimeout, e
+# maxAutoLockRenewalDuration deve coprire più messaggi: conta da quando si prende la zona
 RETRY_DELAYS_S = (15, 30, 60, 120)
 
 app = func.FunctionApp()
