@@ -10,7 +10,6 @@ from azure.servicebus.exceptions import ServiceBusConnectionError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.core.config import TTL_BY_EVENT
 from app.routes import reports as reports_router
 from app.schemas.report import QueuedReport
 from app.services import report_queue
@@ -69,6 +68,7 @@ def test_post_report_goes_to_the_queue(sender, client):
     assert message.message_id == message.correlation_id == queued.reportId == res.json()["reportId"]
     assert message.session_id == compute_geo_cell(14.2681, 40.8518)
     assert message.content_type == "application/json" and message.subject == "ReportCreated"
+    assert message.time_to_live == timedelta(minutes=10)
     assert queued.createdAt.utcoffset() is not None and queued.userId
     assert json.loads(body)["report"] == BODY
 
@@ -83,12 +83,6 @@ def test_same_user_gets_a_new_report_id_each_time(sender, client):
 def test_invalid_report_is_not_queued(sender, client):
     assert client.post("/reports", json={**BODY, "severity": "x"}).status_code == 422
     assert sender.sent == []
-
-
-@pytest.mark.parametrize("event_type, seconds", TTL_BY_EVENT.items())
-def test_message_expires_with_its_report_type(sender, client, event_type, seconds):
-    assert client.post("/reports", json={**BODY, "eventType": event_type}).status_code == 202
-    assert sender.sent[0].time_to_live == timedelta(seconds=seconds)
 
 
 def test_queue_failure_returns_503_without_details(sender, client, caplog, monkeypatch):
