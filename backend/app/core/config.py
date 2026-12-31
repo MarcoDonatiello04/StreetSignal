@@ -38,14 +38,20 @@ if REPORTS_PER_MINUTE <= 0:
     raise ValueError("REPORTS_PER_MINUTE deve essere maggiore di zero")
 
 # Chiave che firma l'identità anonima nel cookie: la stessa per tutte le repliche. Cambiarla
-# azzera le identità di tutti i browser. Senza chiave il backend non parte.
+# azzera le identità di tutti i browser. La controlla security.py: alla Function non serve.
 USER_ID_SECRET = os.getenv("USER_ID_SECRET", "")
-
-if len(USER_ID_SECRET) < 32:
-    raise ValueError("USER_ID_SECRET mancante o troppo corta: servono almeno 32 caratteri casuali")
 
 # Cookie solo su HTTPS. "false" solo per lo sviluppo locale in http.
 COOKIE_SECURE = os.getenv("COOKIE_SECURE", "true").strip().lower() != "false"
+
+# "true": le nuove segnalazioni vanno nella coda Service Bus invece che direttamente su Cosmos DB.
+# Da attivare solo quando è online la Function che legge la coda, altrimenti non vengono salvate.
+USE_SERVICE_BUS = os.getenv("USE_SERVICE_BUS", "false").strip().lower() == "true"
+SERVICE_BUS_NAMESPACE = os.getenv("SERVICE_BUS_NAMESPACE", "")
+REPORTS_QUEUE = os.getenv("REPORTS_QUEUE", "reports-in")
+
+if USE_SERVICE_BUS and not SERVICE_BUS_NAMESPACE:
+    raise ValueError("USE_SERVICE_BUS richiede SERVICE_BUS_NAMESPACE (es. nome.servicebus.windows.net)")
 
 # Validità (secondi) di una segnalazione per tipo: TTL Cosmos del Report.
 # Un Event resta valido fino a lastReportedAt + la durata del suo tipo.

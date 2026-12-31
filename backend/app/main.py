@@ -16,6 +16,7 @@ from app.core.azure_maps_auth import (
 from app.core.monitoring import setup_monitoring
 from app.database.cosmos import check_cosmos, close_cosmos, start_cosmos
 from app.services.maps_service import close_maps_session, start_maps_session
+from app.services.report_queue import close_report_queue, start_report_queue
 
 
 @asynccontextmanager
@@ -23,12 +24,14 @@ async def lifespan(app: FastAPI):
     start_azure_maps_auth()
     start_maps_session()
     start_cosmos()
+    start_report_queue()
     # In background: un guasto di Cosmos finisce nei log senza ritardare o bloccare l'avvio
     cosmos_check = asyncio.create_task(check_cosmos())
     try:
         yield
     finally:
         cosmos_check.cancel()
+        await close_report_queue()
         await close_cosmos()
         await close_maps_session()
         await close_azure_maps_auth()

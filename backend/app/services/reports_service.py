@@ -1,4 +1,5 @@
 import logging
+import math
 from datetime import datetime, timezone
 from uuid import uuid4
 
@@ -26,17 +27,30 @@ def compute_geo_cell(
 _LEGACY_REPORT_FIELDS = ("status", "isVerified", "photoUrl", "direction")
 
 
-def create_report(data: ReportCreate, user_id: str, event_id: str) -> Report:
-    """Crea un nuovo oggetto Report completo di ID, geoCell, timestamp UTC e TTL."""
+def create_report(
+    data: ReportCreate,
+    user_id: str,
+    event_id: str,
+    report_id: str | None = None,
+    created_at: datetime | None = None,
+) -> Report:
+    """Crea un nuovo oggetto Report completo di ID, geoCell, timestamp UTC e TTL.
+
+    Per una segnalazione arrivata dalla coda, id e data sono quelli del messaggio. Il TTL di
+    Cosmos parte dalla scrittura, quindi si toglie il tempo già passato dalla segnalazione.
+    """
+    now = datetime.now(timezone.utc)
+    created_at = created_at or now
+    age = (now - created_at).total_seconds()
     longitude, latitude = data.location.coordinates
     return Report(
         **data.model_dump(),
-        id=str(uuid4()),
+        id=report_id or str(uuid4()),
         userId=user_id,
         eventId=event_id,
         geoCell=compute_geo_cell(longitude, latitude),
-        createdAt=datetime.now(timezone.utc),
-        ttl=TTL_BY_EVENT[data.eventType],
+        createdAt=created_at,
+        ttl=max(1, math.ceil(TTL_BY_EVENT[data.eventType] - age)),
     )
 
 

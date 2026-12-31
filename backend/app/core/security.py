@@ -8,6 +8,10 @@ from fastapi import Cookie, Depends, Response
 
 from app.core.config import COOKIE_SECURE, USER_ID_SECRET
 
+# Senza una chiave robusta il backend non parte
+if len(USER_ID_SECRET) < 32:
+    raise ValueError("USER_ID_SECRET mancante o troppo corta: servono almeno 32 caratteri casuali")
+
 USER_COOKIE = "streetsignal_user"
 USER_COOKIE_MAX_AGE = 365 * 24 * 3600
 

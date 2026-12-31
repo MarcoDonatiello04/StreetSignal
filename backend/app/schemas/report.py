@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Literal
 
 from pydantic import (
+    AwareDatetime,
     BaseModel,
     ConfigDict,
     Field,
@@ -84,6 +85,24 @@ class ReportCreate(BaseModel):
     road: NewRoad | None = None
 
     location: GeoJSONPoint
+
+
+class QueuedReport(BaseModel):
+    """Corpo del messaggio in coda. Id e data nascono prima dell'invio: se il messaggio viene
+    elaborato più volte, la segnalazione resta la stessa."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    reportId: str = Field(min_length=1)
+    userId: str = Field(min_length=1)
+    createdAt: AwareDatetime
+    report: ReportCreate
+
+
+class ReportAccepted(BaseModel):
+    """Risposta 202: la segnalazione è in coda e non è ancora leggibile con GET /reports/{id}."""
+
+    reportId: str
 
 
 class _SavedReport(ReportCreate):

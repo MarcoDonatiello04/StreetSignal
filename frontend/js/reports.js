@@ -31,7 +31,7 @@ async function requestJson(path, options = {}) {
 /**
  * Invia una nuova segnalazione al backend StreetSignal conforme a ReportCreate.
  * @param {object} payload
- * @returns {Promise<object>} La risposta di conferma dal backend.
+ * @returns {Promise<object>} La segnalazione salvata (201) oppure solo {reportId} se è in coda (202).
  */
 async function submitReport(payload) {
   return requestJson("/reports", {
@@ -39,6 +39,23 @@ async function submitReport(payload) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
+}
+
+/**
+ * Attende che una segnalazione in coda (risposta 202) venga salvata.
+ * @param {string} reportId
+ * @returns {Promise<object|null>} La segnalazione, oppure null se dopo circa 30 secondi non c'è ancora.
+ */
+async function waitForReport(reportId) {
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2000));
+    try {
+      return await fetchReportById(reportId);
+    } catch {
+      // Non ancora salvata (404) o errore di rete momentaneo: riprova.
+    }
+  }
+  return null;
 }
 
 // shortcut: la mappa mostra tutti gli Event attivi, quindi le pagine vengono lette tutte
