@@ -1,14 +1,14 @@
 """Invio delle nuove segnalazioni alla coda Service Bus, da cui verranno salvate su Cosmos DB."""
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from azure.identity.aio import DefaultAzureCredential
 from azure.servicebus import ServiceBusMessage
 from azure.servicebus.aio import ServiceBusClient, ServiceBusSender
 
-from app.core.config import REPORTS_QUEUE, SERVICE_BUS_NAMESPACE, USE_SERVICE_BUS
+from app.core.config import REPORTS_QUEUE, SERVICE_BUS_NAMESPACE, TTL_BY_EVENT, USE_SERVICE_BUS
 from app.schemas.report import QueuedReport, ReportCreate
 from app.services.reports_service import compute_geo_cell
 
@@ -58,6 +58,8 @@ def build_report_message(queued: QueuedReport) -> ServiceBusMessage:
         correlation_id=queued.reportId,
         # Le segnalazioni della stessa zona vengono elaborate una alla volta, in ordine
         session_id=compute_geo_cell(longitude, latitude),
+        # Una segnalazione non più valida non va salvata: scade in coda insieme al suo tipo
+        time_to_live=timedelta(seconds=TTL_BY_EVENT[queued.report.eventType]),
     )
 
 
@@ -71,7 +73,11 @@ async def enqueue_report(data: ReportCreate, user_id: str) -> str:
         createdAt=datetime.now(timezone.utc),
         report=data,
     )
-    async with _send_lock:
-        await _sender.send_messages(build_report_message(queued), timeout=SEND_TIMEOUT_S)
+    try:
+        async with _send_lock:
+            await _sender.send_messages(build_report_message(queued), timeout=SEND_TIMEOUT_S)
+    except Exception as error:
+        logger.error("Segnalazione %s non messa in coda: %s", queued.reportId, type(error).__name__)
+        raise
     logger.info("Segnalazione %s messa in coda", queued.reportId)
     return queued.reportId

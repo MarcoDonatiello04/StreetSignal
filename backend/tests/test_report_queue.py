@@ -1,13 +1,16 @@
 import json
+import logging
 import os
 import subprocess
 import sys
+from datetime import timedelta
 
 import pytest
 from azure.servicebus.exceptions import ServiceBusConnectionError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.core.config import TTL_BY_EVENT
 from app.routes import reports as reports_router
 from app.schemas.report import QueuedReport
 from app.services import report_queue
@@ -82,11 +85,22 @@ def test_invalid_report_is_not_queued(sender, client):
     assert sender.sent == []
 
 
-def test_queue_failure_returns_503_without_details(sender, client):
+@pytest.mark.parametrize("event_type, seconds", TTL_BY_EVENT.items())
+def test_message_expires_with_its_report_type(sender, client, event_type, seconds):
+    assert client.post("/reports", json={**BODY, "eventType": event_type}).status_code == 202
+    assert sender.sent[0].time_to_live == timedelta(seconds=seconds)
+
+
+def test_queue_failure_returns_503_without_details(sender, client, caplog, monkeypatch):
+    monkeypatch.setattr(report_queue, "uuid4", lambda: "id-di-prova")
+    caplog.set_level(logging.INFO, logger="app")
     sender.error = ServiceBusConnectionError(message="dettaglio interno")
     res = client.post("/reports", json=BODY)
     assert res.status_code == 503 and "riprova" in res.json()["detail"]
     assert "interno" not in res.text
+    # Il reportId permette di seguire la richiesta nei log; il dettaglio dell'errore resta fuori
+    assert "id-di-prova non messa in coda: ServiceBusConnectionError" in caplog.text
+    assert "interno" not in caplog.text
 
 
 @pytest.mark.parametrize("env, ok", [
