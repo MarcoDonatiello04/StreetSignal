@@ -1,0 +1,9 @@
+azure-functions
+# Beta: è l'unico modo per mandare un messaggio in dead-letter con un motivo da Python
+azurefunctions-extensions-bindings-servicebus==1.0.0b3
+azure-cosmos
+azure-identity
+aiohttp
+pydantic
+pygeohash
+python-dotenv

@@ -1,7 +1,7 @@
 """Creazione di un Report e sua associazione a un Event nuovo o esistente."""
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from azure.cosmos.exceptions import (
@@ -18,7 +18,7 @@ from app.database.cosmos_operations import (
     replace_item,
 )
 from app.schemas.event import Event, EventParticipant
-from app.schemas.report import Report, ReportCreate
+from app.schemas.report import QueuedReport, Report, ReportCreate
 from app.services.events_service import (
     find_candidate_events,
     get_reports_by_event,
@@ -27,7 +27,7 @@ from app.services.events_service import (
     recalculate_event,
     update_event_with_report,
 )
-from app.services.reports_service import create_report, parse_report_item
+from app.services.reports_service import compute_geo_cell, create_report, parse_report_item
 from app.utils.geohash_utils import haversine_distance_m
 
 logger = logging.getLogger(__name__)
@@ -111,11 +111,13 @@ async def _register_participant(event_id: str, user_id: str, now: datetime, ttl:
         return False
 
 
-async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime) -> Report:
+async def _create_with_new_event(
+    data: ReportCreate, user_id: str, now: datetime, report_id: str, created_at: datetime
+) -> Report:
     """Crea Event, partecipante e Report; se una scrittura fallisce annulla le precedenti."""
-    ttl = TTL_BY_EVENT[data.eventType]
-    event_id = str(uuid4())
-    report = create_report(data, user_id=user_id, event_id=event_id)
+    # Stesso id del Report: un nuovo tentativo ritrova il proprio Event invece di crearne un altro
+    event_id = report_id
+    report = create_report(data, user_id, event_id, report_id, created_at)
     event = Event(
         id=event_id,
         geoCell=report.geoCell,
@@ -131,14 +133,19 @@ async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime
         lastReportedAt=report.createdAt,
         createdAt=now,
         updatedAt=now,
-        ttl=ttl,
+        ttl=report.ttl,
     )
 
     # L'Event viene scritto per primo: un Report non può mai puntare a un Event inesistente
-    await create_item(event.model_dump(mode="json"), container_name="events")
     try:
-        await _register_participant(event_id, user_id, now, ttl)
+        await create_item(event.model_dump(mode="json"), container_name="events")
+    except CosmosResourceExistsError:
+        pass  # lasciato da un tentativo interrotto di questa stessa segnalazione
+    try:
+        await _register_participant(event_id, user_id, now, TTL_BY_EVENT[data.eventType])
         await create_item(report.model_dump(mode="json"))
+    except CosmosResourceExistsError:
+        raise  # l'ha salvata un'altra esecuzione: annullare cancellerebbe il suo Event
     except Exception:
         await _compensate(
             (user_id, event_id, "participants"),
@@ -149,11 +156,11 @@ async def _create_with_new_event(data: ReportCreate, user_id: str, now: datetime
 
 
 async def _attach_to_event(
-    data: ReportCreate, user_id: str, event: Event, now: datetime
+    data: ReportCreate, user_id: str, event: Event, now: datetime, report_id: str, created_at: datetime
 ) -> Report:
     """Salva il Report sull'Event esistente e aggiorna l'Event con controllo ETag."""
     ttl = TTL_BY_EVENT[data.eventType]
-    report = create_report(data, user_id=user_id, event_id=event.id)
+    report = create_report(data, user_id, event.id, report_id, created_at)
 
     # Il contatore non dipende dall'esito di questa create ma da countedUserIds nell'Event:
     # se un tentativo precedente ha registrato il partecipante senza riuscire ad aggiornare
@@ -163,6 +170,8 @@ async def _attach_to_event(
 
     try:
         await create_item(report.model_dump(mode="json"))
+    except CosmosResourceExistsError:
+        raise  # l'ha salvata un'altra esecuzione: il partecipante serve a lei
     except Exception:
         await _compensate(*participant_undo)
         raise
@@ -179,11 +188,21 @@ async def _attach_to_event(
     return report
 
 
-async def submit_report(data: ReportCreate, user_id: str) -> Report:
-    """Salva una nuova segnalazione associandola all'Event compatibile più vicino o a uno nuovo."""
+async def submit_report(
+    data: ReportCreate,
+    user_id: str,
+    report_id: str | None = None,
+    created_at: datetime | None = None,
+) -> Report:
+    """Salva una nuova segnalazione associandola all'Event compatibile più vicino o a uno nuovo.
+
+    `report_id` e `created_at` arrivano dalla coda; nel salvataggio diretto nascono qui.
+    """
     longitude, latitude = data.location.coordinates
     radius = AGGREGATION_DISTANCE_BY_EVENT[data.eventType]
     now = datetime.now(timezone.utc)
+    report_id = report_id or str(uuid4())
+    created_at = created_at or now
 
     # Filtro largo (2 * raggio): la media può spostarsi; la regola esatta la applica select_event
     candidates = await find_candidate_events(longitude, latitude, data.eventType, 2 * radius)
@@ -193,8 +212,41 @@ async def submit_report(data: ReportCreate, user_id: str) -> Report:
     event = select_event(candidates, reports_by_event, latitude, longitude, radius)
 
     if event is None:
-        return await _create_with_new_event(data, user_id, now)
-    return await _attach_to_event(data, user_id, event, now)
+        return await _create_with_new_event(data, user_id, now, report_id, created_at)
+    return await _attach_to_event(data, user_id, event, now, report_id, created_at)
+
+
+async def process_queued_report(queued: QueuedReport) -> None:
+    """Salva una segnalazione letta dalla coda. Ripeterla è sicuro: non crea doppioni.
+
+    Presuppone una sola elaborazione alla volta per zona (sessioni Service Bus).
+    """
+    data = queued.report
+    if datetime.now(timezone.utc) >= queued.createdAt + timedelta(seconds=TTL_BY_EVENT[data.eventType]):
+        logger.warning("Segnalazione %s già scaduta: non salvata", queued.reportId)
+        return
+
+    longitude, latitude = data.location.coordinates
+    # Query e non lettura puntuale: per una nuova segnalazione "non trovata" è l'esito normale
+    items = await query_items(
+        "SELECT * FROM c WHERE c.id = @id",
+        parameters=[{"name": "@id", "value": queued.reportId}],
+        partition_key=compute_geo_cell(longitude, latitude),
+    )
+    saved = parse_report_item(items[0]) if items else None
+    if saved is not None:
+        event = await get_stored_event(saved.eventId)
+        if event is not None or saved.withdrawnAt is not None:
+            # Tentativo precedente interrotto prima di aggiornare l'Event
+            if event is not None and saved.withdrawnAt is None and saved.id not in event.reportIds:
+                await recalculate_event(event.id, event.geoCell)
+            logger.info("Segnalazione %s già salvata", queued.reportId)
+            return
+        # Senza Event non comparirebbe sulla mappa: la salva da capo
+        await delete_item(saved.id, saved.geoCell)
+
+    await submit_report(data, queued.userId, queued.reportId, queued.createdAt)
+    logger.info("Segnalazione %s salvata", queued.reportId)
 
 
 async def withdraw_report(report_id: str, user_id: str | None) -> Report:

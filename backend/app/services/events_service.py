@@ -154,6 +154,8 @@ def add_report_to_event(event: Event, report: Report, now: datetime) -> Event:
         "reportIds": [*event.reportIds, report.id],
         "countedUserIds": counted,
         "severity": combine_severity(event.severity, report.severity),
+        # Dalla coda una segnalazione può arrivare dopo una più recente di un'altra zona
+        "firstReportedAt": min(event.firstReportedAt, report.createdAt),
         "lastReportedAt": max(event.lastReportedAt, report.createdAt),
         "updatedAt": now,
     })

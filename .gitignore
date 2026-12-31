@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 .venv/
 frontend/js/config.local.js
+# Copia di backend/app per la Function, e le sue impostazioni locali
+functions/report_processor/app/
+local.settings.json

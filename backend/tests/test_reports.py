@@ -431,7 +431,7 @@ def test_reports_expose_mine_instead_of_user_id(monkeypatch):
 def test_backend_does_not_start_without_a_strong_secret(secret):
     # Impostata anche se vuota: così il file .env locale non la sostituisce
     res = subprocess.run(
-        [sys.executable, "-c", "import app.core.config"],
+        [sys.executable, "-c", "import app.main"],
         env={**os.environ, "USER_ID_SECRET": secret}, capture_output=True, text=True,
     )
     assert res.returncode != 0 and "USER_ID_SECRET mancante" in res.stderr
