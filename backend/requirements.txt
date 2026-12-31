@@ -7,3 +7,4 @@ geohash2
 pygeohash
 azure-identity
 azure-monitor-opentelemetry
+azure-servicebus

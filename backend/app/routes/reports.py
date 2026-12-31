@@ -1,9 +1,9 @@
 import time
 from collections import deque
 
-from fastapi import APIRouter, HTTPException, Query, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
-from app.core.config import REPORTS_PER_MINUTE
+from app.core.config import REPORTS_PER_MINUTE, USE_SERVICE_BUS
 from app.core.security import CurrentUserId, NewOrCurrentUserId
 from app.database.cosmos_operations import InvalidContinuationTokenError
 from app.routes.errors import server_error
@@ -13,13 +13,14 @@ from app.schemas.pagination import (
     MAX_PAGE_SIZE,
     Page,
 )
-from app.schemas.report import ReportCreate, ReportResponse
+from app.schemas.report import ReportAccepted, ReportCreate, ReportResponse
 from app.services.event_association_service import (
     ReportNotFoundError,
     ReportOwnershipError,
     submit_report,
     withdraw_report,
 )
+from app.services.report_queue import enqueue_report
 from app.services.reports_service import (
     get_nearby_reports,
     get_report_by_id,
@@ -54,13 +55,30 @@ def _check_report_limit() -> None:
     _admitted_reports.append(now)
 
 
-@router.post("", response_model=ReportResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "",
+    response_model=ReportResponse | ReportAccepted,
+    status_code=status.HTTP_201_CREATED,
+    responses={status.HTTP_202_ACCEPTED: {"model": ReportAccepted, "description": "In coda"}},
+)
 async def add_report(
     data: ReportCreate,
     user_id: NewOrCurrentUserId,
+    response: Response,
 ):
-    """Crea una nuova segnalazione, la associa a un Event e la salva su Cosmos DB."""
+    """Crea una nuova segnalazione: la salva subito (201) o la mette in coda (202)."""
     _check_report_limit()
+    if USE_SERVICE_BUS:
+        try:
+            report_id = await enqueue_report(data, user_id)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Invio della segnalazione non riuscito, riprova tra poco.",
+            )
+        # Non una JSONResponse: perderebbe il cookie di un nuovo utente
+        response.status_code = status.HTTP_202_ACCEPTED
+        return ReportAccepted(reportId=report_id)
     try:
         report = await submit_report(data, user_id)
     except Exception as error:

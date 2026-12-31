@@ -82,6 +82,8 @@ function showStatus(message, type) {
   statusBox.textContent = message;
   statusBox.className = `status ${type}`;
   statusBox.hidden = false;
+  // Sta sotto il pulsante: senza scorrere può restare fuori dal pannello
+  statusBox.scrollIntoView({ block: "nearest" });
 }
 
 function clearStatus() {
@@ -830,8 +832,19 @@ form.addEventListener("submit", async (event) => {
   submitBtn.textContent = "Invio in corso...";
 
   try {
-    const data = await submitReport(payload);
+    let data = await submitReport(payload);
     form.reset();
+
+    if (!data.eventId) {
+      submitBtn.textContent = "In elaborazione...";
+      showStatus("Segnalazione ricevuta, in elaborazione...", "success");
+      data = await waitForReport(data.reportId);
+      if (!data) {
+        showStatus("Segnalazione ricevuta: comparirà sulla mappa appena sarà elaborata.", "success");
+        return;
+      }
+      clearStatus();
+    }
 
     // La segnalazione può essere confluita in un Event esistente: ricarica gli Event,
     // porta la mappa su quello a cui è stata associata e ne apre la scheda (da lì si può eliminare)
